@@ -14,7 +14,7 @@ else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 8.0.4
+        GIT_TAG 8.0.18-security   # 8.0.11 or newer: the VST3 SDK inside is MIT licensed from there on
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(JUCE)
     set(TW_JUCE_SOURCE "${juce_SOURCE_DIR}")
@@ -40,8 +40,8 @@ function(tw_patch_juce relpath from to)
     file(WRITE "${f}" "${txt}")
 endfunction()
 tw_patch_juce(modules/juce_gui_basics/native/juce_Windowing_windows.cpp
-    "return new HWNDComponentPeer { *this, styleFlags, (HWND) parentHWND, false, 1 };"
-    "return new HWNDComponentPeer { *this, styleFlags, (HWND) parentHWND, false, 0 }; /* timewind: software renderer */")
+    "const auto renderer = juce_isRunningInWine() ? 0 : 1;"
+    "const auto renderer = 0; /* timewind: software renderer */")
 tw_patch_juce(modules/juce_graphics/native/juce_Direct2DImage_windows.cpp
     "return new Direct2DPixelData (format, width, height, clearImage);"
     "return new SoftwarePixelData { format, width, height, clearImage }; /* timewind: CPU images */")

@@ -34,6 +34,9 @@ jobs:
           }
           Copy-Item tools/windows/update-timewind.ps1 dist/
           Copy-Item tools/windows/install-timewind.ps1 dist/
+          # The license texts of everything built in, next to the app and inside the VST3 bundle.
+          tools/windows/make-licenses.ps1 -Juce build/_deps/juce-src -OnnxRuntime ort/onnxruntime-win-x64-1.20.1 -Out dist/LICENSES.txt
+          Copy-Item dist/LICENSES.txt $res
           Set-Content -NoNewline -Path version.txt -Value "$env:GITHUB_SHA"
           Compress-Archive -Path dist/* -DestinationPath Timewind-Windows.zip
       - uses: actions/upload-artifact@v4

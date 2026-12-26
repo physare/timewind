@@ -166,6 +166,15 @@ cmake -B build
 cmake --build build --config Release --target Timewind_VST3
 ```
 
+## Licenses of what is built in
+
+Timewind uses JUCE under the JUCE 8 license (the free Starter tier), and the VST3 SDK inside it under the MIT
+license. Keep JUCE at 8.0.11 or newer: older versions contain a VST3 SDK that needs an agreement signed by Steinberg.
+Leave `JUCE_ASIO` off, because the ASIO files that come with JUCE are GPLv3. Each build collects the license texts of
+everything built in into `LICENSES.txt` (`tools/windows/make-licenses.ps1`).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 ## Automatic updates (Windows)
 
 Every push to `main` builds the plugin and publishes it as the `latest` GitHub release.

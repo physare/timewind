@@ -1,0 +1,72 @@
+# Builds two versions and compares them: every preset's sound, the window, VST3 checks, the app starting.
+# For changes underneath Timewind (a new JUCE). It publishes nothing.
+name: Compare
+on:
+  push:
+    branches: [juce-update]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: old, ref: main }
+          - { name: new, ref: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref }}' }
+      - run: cmake -B build -A x64 -DDRIFTWERK_BUILD_TOOLS=ON
+      - run: cmake --build build --config Release --target DriftwerkRender --parallel
+      - name: Render every preset
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem build -Recurse -Filter DriftwerkRender.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory out | Out-Null
+          0..43 | ForEach-Object -ThrottleLimit 4 -Parallel {
+            $env:DW_TAG = "$_"
+            & $using:exe out $_ 12 *> "out/log_$_.txt"
+            if ($LASTEXITCODE -ne 0) { "FAILED $LASTEXITCODE" | Add-Content "out/log_$_.txt" }
+          }
+          # each performance panel, the full-screen camera and MORPH
+          0..10 | ForEach-Object { $env:DW_TAG = "tab$_"; $env:DW_TAB = "$_"; & $exe out 6 2 ui *> "out/log_tab$_.txt" }
+          Remove-Item Env:DW_TAB
+          $env:DW_TAG = 'camera'; $env:DW_FULL = '1'; & $exe out 6 2 ui *> out/log_camera.txt; Remove-Item Env:DW_FULL
+          $env:DW_TAG = 'acts'; $env:DW_ACT = 'save undo morph'; $env:DW_FS = '1920x1200'; $env:DW_WORDS = '1'; & $exe out 6 2 ui *> out/log_acts.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: 'render-${{ matrix.name }}', path: out }
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --target Timewind_VST3 Timewind_Standalone --parallel
+      - name: pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip pv
+          New-Item -ItemType Directory out | Out-Null
+          $v = (Resolve-Path build/Timewind_artefacts/Release/VST3/Timewind.vst3).Path
+          $p = Start-Process pv/pluginval.exe -ArgumentList "--strictness-level 8 --timeout-ms 240000 --validate `"$v`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput out/pluginval.txt
+          Get-Content out/pluginval.txt | Select-Object -Last 40
+          "exit $($p.ExitCode)" | Tee-Object out/pluginval_exit.txt
+      - name: The app starts and stays open
+        shell: pwsh
+        run: |
+          $p = Start-Process build/Timewind_artefacts/Release/Standalone/Timewind.exe -PassThru
+          Start-Sleep 15
+          $p.Refresh()
+          $gpu = @($p.Modules | Where-Object ModuleName -match 'd2d1|d3d11|dxgi' | ForEach-Object ModuleName)
+          "running $(-not $p.HasExited)  window '$($p.MainWindowTitle)'  graphics $($gpu -join ' ')" | Tee-Object out/app.txt
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd/out/app.png")
+          if ($p.HasExited) { exit 1 }; Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: check, path: out }
