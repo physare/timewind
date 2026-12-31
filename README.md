@@ -4,6 +4,16 @@ An original, self-running modular synthesizer plugin (VST3) for slow, cosmic, Be
 music: long drones, randomly evolving arpeggios, slow filter sweeps, tape echo and a huge hall.
 The interface is a 90s-style modular rack with real drag-and-drop patch cables.
 
+## Finding your way around
+
+The toolbar along the top never shrinks: presets (**<** and **>** step through them), SAVE, NEW SCENE, UNDO, REC, MORE and FULL SCREEN. Under it are the pages, each showing one part of the instrument as big as it fits:
+
+* **PLAY**: start here. The sound tabs (SEQUENCE, DRONE, CHORDS and so on), **Quick** (the main knobs, with their values) and **Layers** (every sound with an ON / OFF button and a level). Click a sound's name in Layers to open its controls.
+* **NOTES** (clock, arp, oscillators, noise, LFOs), **FILTERS** (envelopes, mixer, filters, amps, output), **PADS** (Grain, Dream, Drone), **BASS**, **EFFECTS** (tape, echo, hall) and **HAND** (the camera).
+* **WHOLE RACK**: everything at once, with every cable. Click a module's name to open it big.
+
+The window can be any shape, and it opens at the size you left it. **MORE** has Morph, the camera stage, the recordings folder, RANDOM PATCH, PULL ALL, DIM CABLES, window sizes and **Always open in full screen**. Rest the mouse on a button to see what it does.
+
 ## Modules
 
 | Row | Module | What it does |
@@ -20,7 +30,7 @@ The interface is a 90s-style modular rack with real drag-and-drop patch cables.
 | Top | MONITOR / CAMERA | Output scope, plus webcam hand tracking. Turn CAM ON and patch HAND X, HAND Y (both -1..+1), MOTION (0..1) and TRIG (a gate on each sudden gesture) to anything. SENS sets how much movement counts, SMOOTH slows the outputs down. Windows and Mac only. |
 | Bottom | TAPE ECHO / HALL | Tempo-synced ping-pong tape echo with wow, and a long FDN hall (tails up to ~40 s). |
 | Right | BASS | A bass line that plays itself on the arp's clock and follows the chords (see below). Its PITCH and GATE jacks let it play the VCOs too. |
-| Right | LAYERS | A mixer for every sound in Timewind: a level, a mute (**M**) and a light that glows when the layer is playing. |
+| Right | LAYERS | A mixer for every sound in Timewind: a level, an ON / OFF button and a light that glows when the layer is playing. Click a name to open that sound. |
 
 ### BASS
 
@@ -29,9 +39,10 @@ Turn **ON** and a bass line plays under everything, in time with the arp's clock
 ## Patching
 
 * Drag from any jack to another jack to connect a cable (output to input).
+* Or click a jack and pick what it connects to from the menu. This reaches jacks on other pages too; a short tail on a jack means its cable goes to another page.
 * Drag a plugged input to move that cable; drop it on empty space to remove it.
 * Right-click a jack to pull all of its cables.
-* RANDOM PATCH re-wires the modulation for happy accidents; PULL ALL clears everything.
+* MORE > Random patch re-wires the modulation for happy accidents; Pull all cables clears everything.
 * The patch is saved with your Ableton set and with presets.
 * MIDI notes transpose the whole system (C3 = no transpose), but it plays on its own without any MIDI.
 
@@ -69,7 +80,7 @@ You see the bones drawn over your hand in the HAND preview and the full-screen c
 In Hand Play, pinch adds shimmer and grains, spreading opens up the space, a fist hushes the arp and darkens, and tilt scans the grains.
 They are also mod sources: right-click any knob.
 
-## Performance panel (top middle)
+## Performance panel (PLAY page)
 
 The panel over the slime mold has eleven tabs:
 
@@ -96,9 +107,9 @@ The panel over the slime mold has eleven tabs:
 * **ORGANISM**: the slime mold. It now lives inside the instrument (it keeps growing with the window closed) and has ears. Turn on **SLIME PLAYS** and whenever a vein of slime reaches an ear, the ear plays its note: left to right is low to high, always from the chord (with WEIRD, sometimes from the scale). **VOICE**: DROPS (water drops), BREATH (blown noise), TINES (little metal tongues), MIXED (high ears tine, middle ears drop, low ears breathe), GLASS (a struck glass), PLUCK (a plucked string), MARIMBA, VOICE (a sung vowel), BOWED (a slow bowed swell), BUBBLES, CHIRPS (little birds), GRAIN SOUND (plays your GRAIN sound at the note) or RANDOM (every ear has a voice of its own). **ACTIVITY** sets how readily the ears hear (a few notes a minute up to one a second), **EARS** how many there are, **GROWTH** how fast the slime grows, **RANGE** and **OCTAVE** the notes, **WEIRD** makes ears wander and adds swarms of quiet notes, slides, detuned and reversed notes. Your hand (with the camera on) still pulls the slime about, so you can steer which ears it reaches. **PLAYS AS** decides what each ear plays: **NOTES** (one note), **CHORDS** (three or four notes of the chord, gently strummed, the ear's place setting how high), **ARPEGGIO** (three to six chord notes, the first straight away and the rest on the arp's clock: high ears climb, low ears fall, the middle goes up and back) or **ALL THREE** (each ear chooses: a strong touch is more often a chord).
 * **WORDS**: half-heard speech drifting through the music, like a voice on an old tape. **LOAD WORDS** and pick one or more recordings of speech (wav, aiff, flac, ogg or mp3, up to 20 minutes in all): Timewind listens for the gaps and cuts them into words and phrases. Until you load some, a little synthetic voice says a few calm words and numbers. **SOURCE** switches between MY RECORDINGS and the SYNTH VOICE. **OFTEN** sets how often something is said (about every 40 seconds up to every couple of seconds), **PHRASES** how often it is a whole phrase rather than one word, **SPEED** slows it like tape, **WOBBLE** is tape wow, **RADIO** puts it through a small, crunchy speaker, **REVERSE** and **REPEAT** play some backwards or caught repeating, **SPACE** sends it into the hall. **ON THE BEAT** starts each one on a beat. Your recordings are remembered with the set and with your presets.
 
-**FULL SCREEN** (or F11) fills your screen with Timewind, fitted and centred (the rack is 16:10, so on a 1920 x 1200 screen it fills it edge to edge). It opens Timewind in a full-screen window of its own, in Ableton and in the standalone app (the plugin window says so while it is away); press Esc or F11, or click EXIT FULL, to bring it back. **CAMERA** opens the full-screen camera stage.
+**FULL SCREEN** fills your screen with Timewind, in Ableton and in the standalone app. In the app F11 does the same, and so does double-clicking an empty part of the toolbar; the app's window also has a maximise button. It opens in a window of its own (the plugin window says so while it is away); press Esc or F11, or click EXIT FULL SCREEN, to bring it back. In full screen, keys 1 to 8 switch pages. **CAMERA** opens the camera stage.
 
-**REC** in the header records everything Timewind plays to a WAV file in Music\Timewind. **RECORDINGS** opens that folder.
+**REC** in the header records everything Timewind plays to a WAV file in Music\Timewind. **MORE > Open the recordings folder** shows them.
 
 ## Random Arp
 

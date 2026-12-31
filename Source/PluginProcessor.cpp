@@ -882,13 +882,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout DriftwerkProcessor::createLa
 //==============================================================================
 // LAYERS: the mixer's strips, in the order it shows them.
 const DriftwerkProcessor::LayerDef DriftwerkProcessor::layerDefs[DriftwerkProcessor::numLayers] = {
-    { "OUT 1",   "out.lvl1",    "mute.out1" },    { "OUT 2",   "out.lvl2",    "mute.out2" },
-    { "DRONE",   "drn.level",   "mute.drone" },   { "DREAM",   "dream.level", "mute.dream" },
-    { "GRAIN",   "grain.level", "mute.grain" },   { "CHORDS",  "chd.level",   "mute.chords" },
-    { "LOOPS",   "loop.level",  "mute.loops" },   { "SLIME",   "slime.level", "mute.slime" },
-    { "PULSE",   "pulse.level", "mute.pulse" },   { "BREAK",   "brk.level",   "mute.break" },
-    { "BASS",    "bass.level",  "mute.bass" },    { "TEXTURE", "tex.level",   "mute.texture" },
-    { "WORDS",   "words.level", "mute.words" },   { "MEMORY",  "mem.level",   "mute.memory" },
+    { "OUT 1",   "out.lvl1",    "mute.out1", nullptr },    { "OUT 2",   "out.lvl2",    "mute.out2", nullptr },
+    { "DRONE",   "drn.level",   "mute.drone", nullptr },   { "DREAM",   "dream.level", "mute.dream", nullptr },
+    { "GRAIN",   "grain.level", "mute.grain", nullptr },   { "CHORDS",  "chd.level",   "mute.chords", "chd.on" },
+    { "LOOPS",   "loop.level",  "mute.loops", "loop.on" },   { "SLIME",   "slime.level", "mute.slime", "slime.play" },
+    { "PULSE",   "pulse.level", "mute.pulse", "pulse.on" },   { "BREAK",   "brk.level",   "mute.break", "brk.on" },
+    { "BASS",    "bass.level",  "mute.bass", "bass.on" },    { "TEXTURE", "tex.level",   "mute.texture", "tex.on" },
+    { "WORDS",   "words.level", "mute.words", "words.on" },   { "MEMORY",  "mem.level",   "mute.memory", "mem.on" },
 };
 
 DriftwerkProcessor::DriftwerkProcessor()

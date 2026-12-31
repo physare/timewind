@@ -138,9 +138,10 @@ public:
     std::atomic<int> bassHistHead { 0 }, bassNotes { 0 }, bassNewReq { 0 };   // bassNewReq: NEW (a new ACID line, the walk starts again)
 
     // LAYERS: every sound's level and mute in one place, with a meter for each.
-    struct LayerDef { const char* name; const char* level; const char* mute; };
+    struct LayerDef { const char* name; const char* level; const char* mute; const char* on; };   // on: its switch, if it has one
     static constexpr int numLayers = 14;
     static const LayerDef layerDefs[numLayers];
+    int uiPage = 0, uiTab = 0;                  // where the editor was when it was last closed
     std::array<std::atomic<float>, numLayers> layerMeter {};   // peak of each layer over the last block
     std::atomic<float> breakPosNow { 0.0f };
 

@@ -286,11 +286,15 @@ int main (int argc, char** argv)
         {
             de->view.advanceSlime (600);
             if (std::getenv ("DW_FULL")) de->view.showFullCamera();
+            if (auto* pg = std::getenv ("DW_PAGE")) de->view.setPage (juce::String (pg).getIntValue());   // 0 PLAY ... 7 WHOLE RACK
             if (auto* t = std::getenv ("DW_TAB")) de->view.showPerformTab (juce::String (t).getIntValue());
             if (std::getenv ("DW_MORPHUI")) de->view.showMorph (true);
             de->refreshNow();
         }
-        ed->setSize (MainView::designW, MainView::designH);
+        {
+            const juce::String size (std::getenv ("DW_SIZE") != nullptr ? std::getenv ("DW_SIZE") : "1770x1142");   // the window, e.g. 1280x740
+            ed->setSize (size.upToFirstOccurrenceOf ("x", false, false).getIntValue(), size.fromFirstOccurrenceOf ("x", false, false).getIntValue());
+        }
         if (auto* de = dynamic_cast<DriftwerkEditor*> (ed.get()))
         {
             // Keep playing while the screen refreshes, so the moving displays have something to show.
