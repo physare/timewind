@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "SlimeSim.h"
+#include "Updates.h"
 
 class MainView;
 
@@ -374,6 +375,25 @@ private:
 };
 
 //==============================================================================
+// A newer Timewind is out: a strip over the top of the page that pulses slowly until it's dealt with.
+class UpdateBanner : public juce::Component, private juce::Timer
+{
+public:
+    UpdateBanner();
+    void show (const tw::UpdateCheck::Info& info);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override { if (isVisible()) startTimerHz (30); else stopTimer(); }
+    std::function<void()> onDownload, onLater, onSkip;
+    static constexpr int bannerW = 860, bannerH = 46;
+
+private:
+    void timerCallback() override { repaint(); }
+    juce::String title, notes;
+    juce::TextButton downloadButton { "DOWNLOAD" }, laterButton { "LATER" }, skipButton { "SKIP THIS ONE" }, closeButton { "X" };
+    JUCE_DECLARE_NON_COPYABLE (UpdateBanner)
+};
+
 // The whole instrument. A toolbar and a row of pages sit along the top at their real size, so
 // they never shrink with the window (on a big screen they grow). Below them, each page shows a few modules as big as they
 // fit; WHOLE RACK shows everything at once, with every cable.
@@ -547,6 +567,14 @@ private:
 
     juce::String lastPatch;
     int frameCounter = 0;
+
+    // UPDATE: shown in the toolbar when a newer Timewind is out (Source/Updates.h)
+    juce::SharedResourcePointer<tw::UpdateCheck> updates;
+    UpdateBanner updateBanner;
+    int shownUpdateGen = -1, updateTicks = 0;
+    void refreshUpdateBanner();
+    void layoutUpdateBanner();
+    static void openDownloadPage();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

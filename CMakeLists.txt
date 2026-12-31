@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Timewind VERSION 0.10.0)
+project(Timewind VERSION 0.10.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,7 +68,15 @@ target_sources(Timewind PRIVATE
     Source/PluginEditor.cpp
     Source/NativeWindow.cpp)
 
+# Which build this is, for the update check (Source/Updates.h): the commit on CI, "dev" anywhere else.
+set(TW_BUILD "$ENV{GITHUB_SHA}")
+if(TW_BUILD STREQUAL "")
+    set(TW_BUILD "dev")
+endif()
+
 target_compile_definitions(Timewind PUBLIC
+    TIMEWIND_VERSION="${PROJECT_VERSION}"
+    TIMEWIND_BUILD="${TW_BUILD}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -91,7 +99,7 @@ option(DRIFTWERK_BUILD_TOOLS "Build the offline render test tool" OFF)
 if(DRIFTWERK_BUILD_TOOLS)
     juce_add_console_app(DriftwerkRender PRODUCT_NAME "DriftwerkRender")
     target_sources(DriftwerkRender PRIVATE tools/Render.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/NativeWindow.cpp)
-    target_compile_definitions(DriftwerkRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=0)
+    target_compile_definitions(DriftwerkRender PRIVATE TIMEWIND_VERSION="${PROJECT_VERSION}" TIMEWIND_BUILD="${TW_BUILD}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_CAMERA=0)
     target_link_libraries(DriftwerkRender PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_video juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
 

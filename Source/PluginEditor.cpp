@@ -1143,6 +1143,13 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     fullCam->onClose = [this] { openFullCamera (false); };
     addChildComponent (*fullCam);
 
+    updateBanner.onDownload = [this] { openDownloadPage(); };
+    updateBanner.onLater = [this] { updates->remindLater(); refreshUpdateBanner(); };
+    updateBanner.onSkip = [this] { updates->skipThisOne(); refreshUpdateBanner(); };
+    addChildComponent (updateBanner);
+    updates->setSettingsFile (DriftwerkProcessor::userPresetFolder().getSiblingFile ("update.settings"));
+    updates->checkSoon();
+
     for (auto* b : { &undoButton, &stopButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton })
         b->getProperties().set ("toolbar", true);
     for (auto& b : pageButtons) b.getProperties().set ("toolbar", true);
@@ -1578,6 +1585,7 @@ void MainView::openFullCamera (bool open)
 {
     fullCam->setVisible (open);
     if (open) { fullCam->toFront (true); fullCam->grabKeyboardFocus(); }
+    refreshUpdateBanner();
 }
 
 void MainView::showMorph (bool open)
@@ -1645,6 +1653,7 @@ void MainView::layoutToolbar()
     for (int i = 0; i < NumPages; ++i) pageButtons[i].setBounds (12 + i * (tw + 4), barH, tw, 36);
     const int hx = 12 + NumPages * (tw + 4) + 10;
     hintArea = w - hx - 14 >= 150 ? juce::Rectangle<int> (hx, barH, w - hx - 14, 36) : juce::Rectangle<int>();
+    layoutUpdateBanner();
 }
 
 std::unique_ptr<juce::PropertiesFile> MainView::settings()
@@ -1676,8 +1685,18 @@ void MainView::showMoreMenu()
     m.addSubMenu ("Size", size, onWindowSize != nullptr);
     m.addItem (7, "Full screen");
     m.addItem (8, "Always open in full screen", true, always);
+    tw::UpdateCheck::Info newer;
+    const bool canCheck = tw::UpdateCheck::isReleaseBuild() && ! tw::UpdateCheck::updatesItself();
+    const bool checking = updates->enabled();
+    if (canCheck)
+    {
+        m.addSeparator();
+        m.addSectionHeader ("UPDATES  (this is " TIMEWIND_VERSION ")");
+        if (updates->available (&newer)) m.addItem (10, "Get Timewind " + newer.version + "...");
+        m.addItem (9, "Tell me when there's a new version", true, checking);
+    }
     juce::Component::SafePointer<MainView> safe (this);
-    m.showMenuAsync (dwui::menuAt (moreButton).withStandardItemHeight (28), [safe, always] (int r)
+    m.showMenuAsync (dwui::menuAt (moreButton).withStandardItemHeight (28), [safe, always, checking] (int r)
     {
         if (safe == nullptr || r == 0) return;
         auto& v = *safe;
@@ -1694,12 +1713,91 @@ void MainView::showMoreMenu()
         else if (r == 6) { v.cablesDimmed = ! v.cablesDimmed; v.cables->repaint(); }
         else if (r == 7) { if (v.onFullScreen) v.onFullScreen(); }
         else if (r == 8) { auto st = settings(); st->setValue ("openFullScreen", ! always); st->saveIfNeeded(); }
+        else if (r == 9) v.updates->setEnabled (! checking);
+        else if (r == 10) openDownloadPage();
         else if (v.onWindowSize)
         {
             const std::pair<int, int> sizes[] { { 960, 600 }, { 1280, 760 }, { 1600, 950 }, { 0, 0 } };
             v.onWindowSize (sizes[r - 20].first, sizes[r - 20].second);
         }
     });
+}
+
+void MainView::refreshUpdateBanner()
+{
+    tw::UpdateCheck::Info i;
+    const bool avail = updates->available (&i) && ! fullCam->isVisible();
+    if (avail) updateBanner.show (i);
+    if (avail != updateBanner.isVisible()) { updateBanner.setVisible (avail); layoutUpdateBanner(); }
+    if (avail) updateBanner.toFront (false);
+}
+
+void MainView::layoutUpdateBanner()
+{
+    // Over the top of the page, just under the page tabs, at the toolbar's scale.
+    const int w = (int) ((float) getWidth() / barScale);
+    const int bw = juce::jmin (UpdateBanner::bannerW, w - 24);
+    updateBanner.setTransform (juce::AffineTransform::scale (barScale));
+    updateBanner.setBounds ((w - bw) / 2, headerH + 8, bw, UpdateBanner::bannerH);
+}
+
+void MainView::openDownloadPage() { juce::URL (tw::UpdateCheck::pageUrl).launchInDefaultBrowser(); }
+
+//==============================================================================
+UpdateBanner::UpdateBanner()
+{
+    downloadButton.getProperties().set ("accent", true);
+    downloadButton.setTooltip ("Opens the Timewind page. To install: close Ableton, unzip, and copy Timewind.vst3 over the old one.");
+    laterButton.setTooltip ("Hide this until tomorrow");
+    skipButton.setTooltip ("Don't tell me about this version again");
+    closeButton.setTooltip ("Close (it comes back tomorrow)");
+    downloadButton.onClick = [this] { if (onDownload) onDownload(); };
+    laterButton.onClick = [this] { if (onLater) onLater(); };
+    closeButton.onClick = [this] { if (onLater) onLater(); };
+    skipButton.onClick = [this] { if (onSkip) onSkip(); };
+    for (auto* b : { &downloadButton, &laterButton, &skipButton, &closeButton }) addAndMakeVisible (*b);
+}
+
+void UpdateBanner::show (const tw::UpdateCheck::Info& i)
+{
+    title = "TIMEWIND " + i.version + " IS OUT";
+    notes = i.notes.isNotEmpty() ? i.notes : juce::String ("You have " TIMEWIND_VERSION);
+    repaint();
+}
+
+void UpdateBanner::resized()
+{
+    auto r = getLocalBounds().reduced (8, 8);
+    closeButton.setBounds (r.removeFromRight (30));
+    r.removeFromRight (8);
+    skipButton.setBounds (r.removeFromRight (118));
+    r.removeFromRight (6);
+    laterButton.setBounds (r.removeFromRight (70));
+    r.removeFromRight (6);
+    downloadButton.setBounds (r.removeFromRight (104));
+}
+
+void UpdateBanner::paint (juce::Graphics& g)
+{
+    // A slow glow (one breath every 2 seconds), never a strobe.
+    const double t = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    const float pulse = 0.5f + 0.5f * (float) std::sin (t * juce::MathConstants<double>::twoPi / 2.0);
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff050505));
+    g.fillRoundedRectangle (b, 4.0f);
+    g.setColour (acid.withAlpha (0.10f + 0.22f * pulse));
+    g.fillRoundedRectangle (b, 4.0f);
+    g.setColour (acid.withAlpha (0.45f + 0.55f * pulse));
+    g.drawRoundedRectangle (b.reduced (0.75f), 4.0f, 1.5f);
+
+    auto text = getLocalBounds().reduced (14, 0).withRight (downloadButton.getX() - 10);
+    g.setColour (acid);
+    g.setFont (font (16.0f, true));
+    const int tw = juce::jmin (text.getWidth(), juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), title) + 14);
+    g.drawFittedText (title, text.removeFromLeft (tw), juce::Justification::centredLeft, 1);
+    g.setColour (fg.withAlpha (0.85f));
+    g.setFont (font (14.0f, false));
+    g.drawFittedText (notes, text, juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void MainView::stepPreset (int dir)
@@ -2067,6 +2165,13 @@ void MainView::refreshPatch()
 void MainView::timerCallback()
 {
     perform->refresh();
+    if (updates->generation() != shownUpdateGen || ++updateTicks >= 150)
+    {
+        shownUpdateGen = updates->generation();
+        if (updateTicks >= 150) updates->checkSoon();   // a window left open for days still hears about new builds
+        updateTicks = 0;
+        refreshUpdateBanner();
+    }
     if (const auto dn = dreamLabelText(); dn != shownDreamName) { shownDreamName = dn; repaintUnit (dreamUnit, dreamNameArea); }
     if (proc.isRecording())
     {
