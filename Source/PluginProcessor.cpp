@@ -882,13 +882,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout DriftwerkProcessor::createLa
 //==============================================================================
 // LAYERS: the mixer's strips, in the order it shows them.
 const DriftwerkProcessor::LayerDef DriftwerkProcessor::layerDefs[DriftwerkProcessor::numLayers] = {
-    { "OUT 1",   "out.lvl1",    "mute.out1" },    { "OUT 2",   "out.lvl2",    "mute.out2" },
-    { "DRONE",   "drn.level",   "mute.drone" },   { "DREAM",   "dream.level", "mute.dream" },
-    { "GRAIN",   "grain.level", "mute.grain" },   { "CHORDS",  "chd.level",   "mute.chords" },
-    { "LOOPS",   "loop.level",  "mute.loops" },   { "SLIME",   "slime.level", "mute.slime" },
-    { "PULSE",   "pulse.level", "mute.pulse" },   { "BREAK",   "brk.level",   "mute.break" },
-    { "BASS",    "bass.level",  "mute.bass" },    { "TEXTURE", "tex.level",   "mute.texture" },
-    { "WORDS",   "words.level", "mute.words" },   { "MEMORY",  "mem.level",   "mute.memory" },
+    { "OUT 1",   "out.lvl1",    "mute.out1", nullptr },    { "OUT 2",   "out.lvl2",    "mute.out2", nullptr },
+    { "DRONE",   "drn.level",   "mute.drone", nullptr },   { "DREAM",   "dream.level", "mute.dream", nullptr },
+    { "GRAIN",   "grain.level", "mute.grain", nullptr },   { "CHORDS",  "chd.level",   "mute.chords", "chd.on" },
+    { "LOOPS",   "loop.level",  "mute.loops", "loop.on" },   { "SLIME",   "slime.level", "mute.slime", "slime.play" },
+    { "PULSE",   "pulse.level", "mute.pulse", "pulse.on" },   { "BREAK",   "brk.level",   "mute.break", "brk.on" },
+    { "BASS",    "bass.level",  "mute.bass", "bass.on" },    { "TEXTURE", "tex.level",   "mute.texture", "tex.on" },
+    { "WORDS",   "words.level", "mute.words", "words.on" },   { "MEMORY",  "mem.level",   "mute.memory", "mem.on" },
 };
 
 DriftwerkProcessor::DriftwerkProcessor()
@@ -3072,6 +3072,16 @@ void DriftwerkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 {
     juce::ScopedNoDenormals noDenormals;
 
+    const bool stopNow = stopped.load (std::memory_order_relaxed);
+    if (stopNow && stopGain <= 0.0f)
+    {
+        buffer.clear();
+        midi.clear();
+        outputLevel.store (0.0f, std::memory_order_relaxed);
+        for (auto& m : layerMeter) m.store (0.0f, std::memory_order_relaxed);
+        return;
+    }
+
     // Tempo / transport
     double bpm = 0.0;
     hostSynced = false;
@@ -3190,6 +3200,16 @@ void DriftwerkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     }
     scopeWrite.store (sw, std::memory_order_relaxed);
+    if (stopNow || stopGain < 1.0f)
+    {
+        const float step = (stopNow ? -1.0f : 1.0f) / (0.08f * (float) sr);
+        for (int s = 0; s < n; ++s)
+        {
+            stopGain = juce::jlimit (0.0f, 1.0f, stopGain + step);
+            L[s] *= stopGain;
+            if (R) R[s] *= stopGain;
+        }
+    }
     for (int k = 0; k < numLayers; ++k) { layerMeter[(size_t) k].store (layerPeak[k], std::memory_order_relaxed); layerPeak[k] = 0.0f; }
     grainPlayPos.store (grains.lastPlayPos, std::memory_order_relaxed);
     {
@@ -3314,6 +3334,7 @@ bool DriftwerkProcessor::loadUserPreset (const juce::File& f)
 {
     auto xml = juce::XmlDocument::parse (f);
     if (xml == nullptr) return false;
+    stopped.store (false);
     juce::MemoryBlock mb;
     copyXmlToBinary (*xml, mb);
     loadingUserPreset = true;
@@ -3327,6 +3348,7 @@ bool DriftwerkProcessor::loadUserPreset (const juce::File& f)
 void DriftwerkProcessor::loadPreset (int index)
 {
     if (index < 0 || index >= getNumPresets()) return;
+    stopped.store (false);   // you picked a sound: let it be heard
     ++stateLoads;   // the morph carries on from the new preset (your A and B stay stored)
     {
         // One UNDO step for the whole preset: the knobs (recorded as they change), cables and modulation.

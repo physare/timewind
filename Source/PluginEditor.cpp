@@ -9,7 +9,8 @@ juce::Font dwui::font (float size, bool bold)
 {
     // The site uses Helvetica Neue Light; fall back to the system's clean sans.
    #if JUCE_WINDOWS
-    const juce::String face = bold ? "Segoe UI Semibold" : "Segoe UI Light";
+    // The light cut only at display sizes: small light type on black is hard to read.
+    const juce::String face = bold ? "Segoe UI Semibold" : (size < 16.0f ? "Segoe UI" : "Segoe UI Light");
    #elif JUCE_MAC
     const juce::String face = "Helvetica Neue";
    #else
@@ -21,6 +22,15 @@ juce::Font dwui::font (float size, bool bold)
 juce::Font dwui::mono (float size)
 {
     return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::plain));
+}
+
+juce::PopupMenu::Options dwui::menuAt (juce::Component& target)
+{
+    // A menu copies the scale of the component it hangs from. The pages are scaled, so hang it
+    // from the unscaled view instead and only borrow the place.
+    juce::Component* anchor = target.findParentComponentOfClass<MainView>();
+    return juce::PopupMenu::Options().withTargetComponent (anchor != nullptr ? anchor : &target)
+                                     .withTargetScreenArea (target.getScreenBounds());
 }
 
 namespace
@@ -55,6 +65,17 @@ SlimeLookAndFeel::SlimeLookAndFeel()
     setColour (juce::TextButton::textColourOnId, juce::Colours::black);
     setColour (juce::BubbleComponent::backgroundColourId, juce::Colours::black);
     setColour (juce::BubbleComponent::outlineColourId, acid);
+    setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xff141414));
+    setColour (juce::TooltipWindow::textColourId, fg);
+    setColour (juce::TooltipWindow::outlineColourId, fg3);
+}
+
+juce::PopupMenu::Options SlimeLookAndFeel::getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label&)
+{
+    return dwui::menuAt (box).withItemThatMustBeVisible (box.getSelectedId())
+                             .withInitiallySelectedItem (box.getSelectedId())
+                             .withMinimumWidth (box.getScreenBounds().getWidth())
+                             .withStandardItemHeight (28);
 }
 
 void SlimeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
@@ -127,13 +148,14 @@ void SlimeLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int,
     g.setColour (box.isMouseOver (true) ? acidDim : rule);
     g.drawRect (r, 1.0f);
     juce::Path tri;
-    const float tx = (float) w - 9.0f, ty = (float) h * 0.5f;
-    tri.addTriangle (tx - 3.0f, ty - 1.5f, tx + 3.0f, ty - 1.5f, tx, ty + 2.0f);
-    g.setColour (fg3);
+    const float big = h >= 30 ? 1.6f : 1.0f;
+    const float tx = (float) w - 9.0f * big, ty = (float) h * 0.5f;
+    tri.addTriangle (tx - 3.0f * big, ty - 1.5f * big, tx + 3.0f * big, ty - 1.5f * big, tx, ty + 2.0f * big);
+    g.setColour (fg2);
     g.fillPath (tri);
 }
 
-juce::Font SlimeLookAndFeel::getComboBoxFont (juce::ComboBox&) { return dwui::font (12.5f); }
+juce::Font SlimeLookAndFeel::getComboBoxFont (juce::ComboBox& b) { return dwui::font (b.getHeight() >= 30 ? 15.0f : 12.5f); }
 
 void SlimeLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
@@ -205,7 +227,7 @@ void SlimeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b,
     const bool accent = b.getProperties()["accent"];
     g.setColour (lit ? acid : juce::Colours::black);
     g.fillRect (r);
-    g.setColour (lit || accent ? acid : juce::Colour (0x40ffffff));
+    g.setColour (lit || accent ? acid : juce::Colour (0x59ffffff));
     g.drawRect (r, 1.0f);
 }
 
@@ -215,8 +237,10 @@ void SlimeLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, b
     const bool accent = b.getProperties()["accent"];
     g.setColour ((lit ? juce::Colours::black : accent ? acid : fg).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.3f));
     const bool smallText = b.getProperties()["small"];
-    g.setFont (smallText ? dwui::font (10.5f).withExtraKerningFactor (0.03f) : dwui::font (12.0f).withExtraKerningFactor (0.08f));
-    g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
+    const bool toolbar = b.getProperties()["toolbar"];
+    g.setFont (toolbar ? dwui::font (14.0f).withExtraKerningFactor (0.03f)
+                       : smallText ? dwui::font (10.5f).withExtraKerningFactor (0.03f) : dwui::font (12.0f).withExtraKerningFactor (0.08f));
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, 1, 0.8f);
 }
 
 void SlimeLookAndFeel::drawBubble (juce::Graphics& g, juce::BubbleComponent&, const juce::Point<float>&, const juce::Rectangle<float>& body)
@@ -227,14 +251,34 @@ void SlimeLookAndFeel::drawBubble (juce::Graphics& g, juce::BubbleComponent&, co
     g.drawRect (body, 1.0f);
 }
 
-juce::Font SlimeLookAndFeel::getSliderPopupFont (juce::Slider&) { return dwui::mono (12.5f); }
+juce::Font SlimeLookAndFeel::getSliderPopupFont (juce::Slider&) { return dwui::mono (15.0f); }
 void SlimeLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
 {
     g.fillAll (juce::Colour (0xff050505));
     g.setColour (rule);
     g.drawRect (0, 0, w, h);
 }
-juce::Font SlimeLookAndFeel::getPopupMenuFont() { return dwui::font (14.0f); }
+juce::Font SlimeLookAndFeel::getPopupMenuFont() { return dwui::font (15.5f); }
+
+// What a knob says it's at: "42%", "380 Hz", "-3 dB", rather than 0.4200000. Call it once the
+// knob is attached to its parameter (the attachment sets its own).
+static void makeReadable (juce::Slider& s, const juce::RangedAudioParameter* p)
+{
+    if (p == nullptr) return;
+    const auto range = p->getNormalisableRange();
+    const juce::String id = p->paramID;
+    s.textFromValueFunction = [range, id] (double v) -> juce::String
+    {
+        if (id == "arp.root") { const int n = (int) std::lround (v); return harm::pcName ((n % 12 + 12) % 12, true) + juce::String (n / 12 - 1); }
+        if (id == "out.vol") return juce::String (v, 1) + " dB";
+        if (id == "clk.bpm") return juce::String (v, 1) + " BPM";
+        if (id.endsWith (".cut") || id.endsWith (".cutoff")) return juce::String (juce::roundToInt (v)) + " Hz";
+        if (range.interval >= 1.0f) return juce::String (juce::roundToInt (v));
+        if (range.end == 1.0f && (range.start == 0.0f || range.start == -1.0f)) return juce::String (juce::roundToInt (v * 100.0)) + "%";
+        return juce::String (v, std::abs (v) >= 100.0 ? 0 : (std::abs (v) >= 10.0 ? 1 : 2));
+    };
+    s.updateText();
+}
 
 //==============================================================================
 void JackComponent::paint (juce::Graphics& g)
@@ -259,21 +303,40 @@ void JackComponent::paint (juce::Graphics& g)
     g.drawEllipse (c.x - 5.0f, c.y - 5.0f, 10.0f, 10.0f, 1.0f);
 }
 
+juce::String JackComponent::getTooltip()
+{
+    juce::StringArray to;
+    if (isOutput) { for (int i = 0; i < NumIns; ++i) if (view.proc.patch[(size_t) i].load() == idx) to.add (view.jackName (false, i)); }
+    else if (const int o = view.proc.patch[(size_t) idx].load(); o >= 0) to.add (view.jackName (true, o));
+    juce::String t = view.jackName (isOutput, idx);
+    if (! to.isEmpty()) t << (isOutput ? " goes to " : " comes from ") << to.joinIntoString (", ");
+    return t + ". Click to connect, or drag a cable. Right-click to unplug.";
+}
+
 void JackComponent::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.mods.isPopupMenu()) { view.clearJack (*this); return; }
-    view.beginDrag (*this);
-    view.dragTo (e.getEventRelativeTo (&view).position);
+    dragging = false;
+    if (e.mods.isPopupMenu()) view.clearJack (*this);
 }
 
 void JackComponent::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu()) view.dragTo (e.getEventRelativeTo (&view).position);
+    if (e.mods.isPopupMenu()) return;
+    if (! dragging)
+    {
+        if (! e.mouseWasDraggedSinceMouseDown()) return;   // still a click: leave the cable alone
+        dragging = true;
+        view.beginDrag (*this);
+    }
+    view.dragTo (view.toPage (e));
 }
 
 void JackComponent::mouseUp (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu()) view.endDrag (e.getEventRelativeTo (&view).position);
+    if (e.mods.isPopupMenu()) return;
+    if (dragging) view.endDrag (view.toPage (e));
+    else view.showJackMenu (*this);
+    dragging = false;
 }
 
 //==============================================================================
@@ -328,7 +391,24 @@ void CableLayer::paint (juce::Graphics& g)
     {
         const int o = view.proc.patch[(size_t) i].load();
         if (o < 0) continue;
+        const bool from = view.jackOnPage (true, o), to = view.jackOnPage (false, i);
         const auto a = view.jackCentre (true, o), b = view.jackCentre (false, i);
+        if (from != to)
+        {
+            // The other end is on another page: a plug and a short tail, so you can see it's in use.
+            const auto p = from ? a : b;
+            const auto col = view.cableColour (o, i);
+            juce::Path tail;
+            tail.startNewSubPath (p);
+            tail.quadraticTo (p.x, p.y + 16.0f, p.x + (from ? 14.0f : -14.0f), p.y + 24.0f);
+            g.setGradientFill (juce::ColourGradient (col.withAlpha (alpha), p.x, p.y, col.withAlpha (0.0f), p.x, p.y + 25.0f, false));
+            g.strokePath (tail, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (col.withAlpha (alpha));
+            g.fillEllipse (p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f);
+            g.setColour (juce::Colours::black.withAlpha (alpha));
+            g.fillEllipse (p.x - 2.0f, p.y - 2.0f, 4.0f, 4.0f);
+        }
+        if (! from || ! to) continue;
         drawVein (g, a, b, view.cableColour (o, i), alpha, floorY);
         // The bead: it runs from the output to the input and glows with the signal.
         const float level = juce::jlimit (0.0f, 1.0f, std::abs (view.proc.monitor[(size_t) o].load()) * 1.5f);
@@ -352,14 +432,14 @@ void CableLayer::paint (juce::Graphics& g)
 
 void CableLayer::animate()
 {
-    if (view.cablesDimmed) return;
+    if (view.cablesDimmed || ! isVisible()) return;
     const float floorY = (float) getHeight() - 8.0f;
     const float next = phase + 0.022f;
     // Only the little squares the beads leave and enter are redrawn, never the whole rack.
     for (int i = 0; i < NumIns; ++i)
     {
         const int o = view.proc.patch[(size_t) i].load();
-        if (o < 0) continue;
+        if (o < 0 || ! view.jackOnPage (true, o) || ! view.jackOnPage (false, i)) continue;
         const auto a = view.jackCentre (true, o), b = view.jackCentre (false, i);
         const float off = (float) ((o * 37 + i * 11) % 100) * 0.01f;
         for (float ph : { phase, next })
@@ -547,7 +627,7 @@ void SlimeView::paint (juce::Graphics& g)
         proc.monitor[O_CAM_X].load(), proc.monitor[O_CAM_Y].load(), proc.monitor[O_CAM_MOTION].load(), level);
     g.drawText (readout, 14, getHeight() - 24, getWidth() - 28, 14, juce::Justification::left);
     if (! cam)
-        g.drawText ("turn on HAND > CAM to play with movement", 14, getHeight() - 24, getWidth() - 28, 14, juce::Justification::right);
+        g.drawText ("turn on CAM on the HAND page to play with movement", 14, getHeight() - 24, getWidth() - 28, 14, juce::Justification::right);
 
     if (cam)
     {
@@ -645,12 +725,13 @@ FullCameraView::FullCameraView (DriftwerkProcessor& p, SlimeView& s) : proc (p),
             sl->setPopupDisplayEnabled (true, true, this, 900);
             addAndMakeVisible (*sl);
             knobAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, k.id, *sl));
+            makeReadable (*sl, proc.apvts.getParameter (k.id));
             knobs.push_back (std::move (sl));
         }
         labs.push_back ({ {}, k.label });
     }
     closeButton.onClick = [this] { if (onClose) onClose(); };
-    sceneButton.onClick = [this] { proc.rollScene(); };
+    sceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); };
     addAndMakeVisible (closeButton);
     addAndMakeVisible (sceneButton);
 }
@@ -667,14 +748,15 @@ void FullCameraView::resized()
         toggles[i]->setBounds (panelX + 30 + (int) i * 130, y, 60, 40);
         labs[i].r = { panelX + 10 + (int) i * 130, y + 42, 100, 16 };
     }
-    y += 100;
+    y += 90;
+    const int rowH = juce::jlimit (86, 110, (getHeight() - 180 - 220) / 3);   // so it all fits in a small window too
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const int col = (int) i % 2, row = (int) i / 2;
-        knobs[i]->setBounds (panelX + 34 + col * 130, y + row * 110, 64, 64);
-        labs[toggles.size() + i].r = { panelX + 16 + col * 130, y + row * 110 + 68, 100, 16 };
+        knobs[i]->setBounds (panelX + 34 + col * 130, y + row * rowH, 64, 64);
+        labs[toggles.size() + i].r = { panelX + 16 + col * 130, y + row * rowH + 65, 100, 16 };
     }
-    y += ((int) knobs.size() + 1) / 2 * 110 + 10;
+    y += ((int) knobs.size() + 1) / 2 * rowH + 8;
     sceneButton.setBounds (panelX + 20, y, 250, 40);
 }
 
@@ -805,7 +887,7 @@ void FullCameraView::paint (juce::Graphics& g)
         g.drawText (l.t, l.r, juce::Justification::centred);
     }
     // World bar
-    const auto bar = juce::Rectangle<float> ((float) panelX + 40, (float) sceneButton.getBottom() + 50, 210, 1);
+    const auto bar = juce::Rectangle<float> ((float) panelX + 40, (float) sceneButton.getBottom() + 24, 210, 1);
     g.setColour (rule);
     g.fillRect (bar);
     const char* names[] { "airport", "tape", "cosmic" };
@@ -875,19 +957,26 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
         { -2, "Hall", "shimmer cloud", 2, 1330, 170, 2,
           { { "hall.size", "SIZE", 0 }, { "hall.damp", "DAMP", 0 }, { "hall.mix", "MIX", 0 }, { "hall.shimmer", "SHIMMER", 0 } } },
         // right-hand column: the bass line (rows 0 and 1) and the mixer of every layer (row 2)
-        { M_BASS, "Bass", "a line on the arp's clock and chords", 3, 1500, 270, 4,
+        { -8, "Bass", "a line on the arp's clock and chords", 3, 1500, 270, 4,
           { { "bass.on", "ON", 2, 6, 44 }, { "bass.mode", "MODE", 1, 64, 44, 104 }, { "bass.rate", "RATE", 1, 172, 44, 92 },
             { "bass.range", "RANGE", 1, 6, 104, 64 }, { "bass.wave", "WAVE", 1, 72, 104, 92 }, { "bass.table", "TABLE", 1, 166, 104, 98 },
-            { "bass.level", "LEVEL", 0, 6, 384, 64 }, { "bass.density", "DENSITY", 0, 70, 384, 64 },
-            { "bass.length", "LENGTH", 0, 134, 384, 64 }, { "bass.glide", "GLIDE", 0, 198, 384, 64 },
-            { "bass.shape", "SHAPE", 0, 6, 454, 64 }, { "bass.sub", "SUB", 0, 70, 454, 64 },
-            { "bass.cutoff", "CUTOFF", 0, 134, 454, 64 }, { "bass.reso", "RESO", 0, 198, 454, 64 },
-            { "bass.env", "ENV", 0, 38, 524, 64 }, { "bass.decay", "DECAY", 0, 102, 524, 64 }, { "bass.drive", "DRIVE", 0, 166, 524, 64 } } },
-        { -6, "Layers", "level, mute and meter for every sound", 2, 1500, 270, 1, {} },
+          } },
+        { M_BASS, "Bass sound", "wave, filter and feel", 4, 1500, 270, 4,
+          { { "bass.level", "LEVEL", 0, 6, 46, 64 }, { "bass.density", "DENSITY", 0, 70, 46, 64 },
+            { "bass.length", "LENGTH", 0, 134, 46, 64 }, { "bass.glide", "GLIDE", 0, 198, 46, 64 },
+            { "bass.shape", "SHAPE", 0, 6, 116, 64 }, { "bass.sub", "SUB", 0, 70, 116, 64 },
+            { "bass.cutoff", "CUTOFF", 0, 134, 116, 64 }, { "bass.reso", "RESO", 0, 198, 116, 64 },
+            { "bass.env", "ENV", 0, 38, 186, 64 }, { "bass.decay", "DECAY", 0, 102, 186, 64 }, { "bass.drive", "DRIVE", 0, 166, 186, 64 } } },
+        { -6, "Layers", "click a name to open it", 2, 1500, 270, 1, {} },
     };
 
-    for (int i = 0; i < NumOuts; ++i) { outJacks.push_back (std::make_unique<JackComponent> (*this, true, i)); addAndMakeVisible (*outJacks.back()); }
-    for (int i = 0; i < NumIns; ++i)  { inJacks.push_back (std::make_unique<JackComponent> (*this, false, i)); addAndMakeVisible (*inJacks.back()); }
+    for (const auto& sp : specs) units.push_back ({ { sp.x, rowTop (sp.row), sp.w, rowHeight (sp.row) }, true, {} });
+    performUnit = (int) units.size();  units.push_back ({ { 568, rowTop (0), 700, rowHeight (0) }, true, {} });
+    quickUnit = (int) units.size();    units.push_back ({ { 0, 0, 700, 170 }, false, {} });
+    layersUnit = unitOf (-6); arpUnit = unitOf (M_ARP); dreamUnit = unitOf (M_DREAM); handPlayUnit = unitOf (-3);
+    const int grainUnit = unitOf (M_GRAIN), bassUnit = unitOf (-8), handUnit = unitOf (M_CAMERA);
+    for (int i = 0; i < NumOuts; ++i) { outUnit[(size_t) i] = unitOf (outDefs[i].module); outJacks.push_back (std::make_unique<JackComponent> (*this, true, i)); place (*outJacks.back(), outUnit[(size_t) i]); }
+    for (int i = 0; i < NumIns; ++i)  { inUnit[(size_t) i] = unitOf (inDefs[i].module); inJacks.push_back (std::make_unique<JackComponent> (*this, false, i)); place (*inJacks.back(), inUnit[(size_t) i]); }
     for (int s = 0; s < (int) specs.size(); ++s) buildModule (s);
 
     // Top band extras
@@ -895,20 +984,20 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     grainView = std::make_unique<GrainView> (proc);
     grainView->setBounds (10, t0 + 40, 540, 92);
     grainView->onClickLoad = [this] { chooseSample(); };
-    addAndMakeVisible (*grainView);
+    place (*grainView, grainUnit);
     loadButton.setBounds (452, t0 + 8, 98, 22);
     loadButton.onClick = [this] { chooseSample(); };
-    addAndMakeVisible (loadButton);
+    place (loadButton, grainUnit);
     // Built-in sounds (or your own file) and the IN KEY lock.
     soundBox.addItemList (DriftwerkProcessor::grainSourceNames(), 1);
     soundBox.setBounds (238, t0 + 8, 140, 22);
     soundBox.setTooltip ("Sound for GRAIN: one of the built-in sounds, or MY FILE (the last file you loaded)");
-    addAndMakeVisible (soundBox);
+    place (soundBox, grainUnit);
     soundAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "grain.src", soundBox);
     keyButton.setBounds (384, t0 + 8, 62, 22);
     keyButton.setClickingTogglesState (true);
     keyButton.setTooltip ("IN KEY: moves the sound into Timewind's key and snaps PITCH to octaves and fifths");
-    addAndMakeVisible (keyButton);
+    place (keyButton, grainUnit);
     keyAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "grain.key", keyButton);
 
     // DREAM: the SOUND menu and LOAD sit under its knobs; drop a file on the module to load it.
@@ -918,31 +1007,31 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
         dreamSoundBox.addItemList (DriftwerkProcessor::dreamSoundNames(), 1);
         dreamSoundBox.setBounds (1108, t1 + 250, 104, 22);
         dreamSoundBox.setTooltip ("What the DREAM loops play: a built-in sound, or MY SOUND (a file you load, or drop on DREAM)");
-        addAndMakeVisible (dreamSoundBox);
+        place (dreamSoundBox, dreamUnit);
         dreamSoundAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "dream.sound", dreamSoundBox);
-        dreamSoundBox.onChange = [this] { repaint (dreamNameArea); };
+        dreamSoundBox.onChange = [this] { repaintUnit (dreamUnit, dreamNameArea); };
         dreamLoadButton.setBounds (1216, t1 + 250, 46, 22);
         dreamLoadButton.setTooltip ("Load your own sound for DREAM: every loop plays it at the chord's notes");
         dreamLoadButton.onClick = [this] { chooseDreamSound(); };
-        addAndMakeVisible (dreamLoadButton);
+        place (dreamLoadButton, dreamUnit);
         dreamNameArea = { 1104, t1 + 276, 162, 14 };
     }
 
     slimeRect = { 568, t0, 700, rowHeight (0) };
     slime = std::make_unique<SlimeView> (proc);
     slime->setBounds (slimeRect);
-    addAndMakeVisible (*slime);
+    place (*slime, performUnit);
     perform = std::make_unique<PerformPanel> (proc, *this);
     perform->setBounds (slimeRect);
-    addAndMakeVisible (*perform);
+    place (*perform, performUnit);
 
     playRect = { 1276, t0, 224, rowHeight (0) };
     sceneButton.setBounds (playRect.getX() + 16, t0 + 124, 192, 34);
-    sceneButton.onClick = [this] { proc.rollScene(); refreshPatch(); };
-    addAndMakeVisible (sceneButton);
+    sceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); refreshPatch(); };
+    place (sceneButton, handPlayUnit);
     scope = std::make_unique<ScopeComponent> (proc);
     scope->setBounds (playRect.getX() + 12, t0 + 170, 200, 70);
-    addAndMakeVisible (*scope);
+    place (*scope, handPlayUnit);
 
     // Live traces where the slow modules had empty panel: what each one is doing right now.
     {
@@ -955,24 +1044,28 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
         {
             traces.push_back (std::make_unique<MiniTrace> (proc, d.out, d.bipolar, d.every));
             traces.back()->setBounds (d.r);
-            addAndMakeVisible (*traces.back());
+            place (*traces.back(), unitOf (outDefs[d.out].module));
         }
     }
 
     bassView = std::make_unique<BassView> (proc);
-    bassView->setBounds (1510, rowTop (3) + 172, 250, 200);
-    addAndMakeVisible (*bassView);
+    bassView->setBounds (1510, rowTop (3) + 166, 250, bassTopH - 176);
+    place (*bassView, bassUnit);
     layers = std::make_unique<LayersPanel> (proc);
     layers->onModMenu = [this] (ModSlider& sl) { showModMenu (sl); };
-    layers->setBounds (1508, rowTop (2) + 44, 256, DriftwerkProcessor::numLayers * LayersPanel::rowH);
-    addAndMakeVisible (*layers);
+    layers->onOpenLayer = [this] (int k) { openLayer (k); };   // its height is set for each page
+    place (*layers, layersUnit);
+    quick = std::make_unique<QuickPanel> (proc);
+    quick->onModMenu = [this] (ModSlider& sl) { showModMenu (sl); };
+    quick->setBounds (units[(size_t) quickUnit].home);
+    place (*quick, quickUnit);
 
     cameraView = std::make_unique<CameraView> (proc);
     cameraView->setBounds (1270 + 10, rowTop (1) + 40, 210, 112);
     cameraView->onClick = [this] { openFullCamera (true); };   // click the little picture to go full screen
     cameraView->setMouseCursor (juce::MouseCursor::PointingHandCursor);
     cameraView->setTooltip ("Click for the full-screen camera");
-    addAndMakeVisible (*cameraView);
+    place (*cameraView, handUnit);
 
     // Header
     rebuildPresetMenu();
@@ -989,38 +1082,50 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     presetSaveButton.setTooltip ("Save this sound as one of your presets (they're listed under MY PRESETS)");
     presetSaveButton.onClick = [this] { showPresetSaveMenu(); };
     addAndMakeVisible (presetSaveButton);
-    randomButton.onClick = [this] { proc.randomisePatch(); refreshPatch(); };
-    clearButton.onClick = [this] { for (int i = 0; i < NumIns; ++i) proc.disconnect (i); refreshPatch(); };
-    dimButton.setClickingTogglesState (true);
-    dimButton.onClick = [this] { cablesDimmed = dimButton.getToggleState(); cables->repaint(); };
-    addAndMakeVisible (randomButton);
-    addAndMakeVisible (clearButton);
-    addAndMakeVisible (dimButton);
+    prevButton.setTooltip ("The preset before this one");
+    nextButton.setTooltip ("The next preset");
+    prevButton.onClick = [this] { stepPreset (-1); };
+    nextButton.onClick = [this] { stepPreset (1); };
+    newSceneButton.setTooltip ("Roll a new scene: key, chords, rates, sounds and cables, all at once");
+    newSceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); refreshPatch(); };
+    moreButton.setTooltip ("Morph, camera, recordings, cables and the window size");
+    moreButton.onClick = [this] { showMoreMenu(); };
+    for (auto* b : { &prevButton, &nextButton, &newSceneButton, &moreButton }) addAndMakeVisible (*b);
+    const char* pageNames[] { "PLAY", "NOTES", "FILTERS", "PADS", "BASS", "EFFECTS", "HAND", "WHOLE RACK" };
+    const char* pageTips[] { "Start here: every sound's controls, the mixer and the main knobs", "Clock, arp, oscillators, noise and LFOs",
+                             "Envelopes, mixer, filters, amps and the output", "Grain, Dream and Drone", "The bass line and its sound",
+                             "Tape, echo, hall and the output", "The camera and Hand Play", "Everything at once, with every cable" };
+    for (int i = 0; i < NumPages; ++i)
+    {
+        pageButtons[i].setButtonText (pageNames[i]);
+        pageButtons[i].setTooltip (juce::String (pageTips[i]) + " (key " + juce::String (i + 1) + (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone ? ")" : " in full screen)"));
+        pageButtons[i].onClick = [this, i] { setPage (i); };
+        addAndMakeVisible (pageButtons[i]);
+    }
 
     cables = std::make_unique<CableLayer> (*this);
     addAndMakeVisible (*cables);
 
+    stopButton.onClick = [this] { toggleStopped(); };
+    stopButton.setTooltip ("Stop everything, and start again from the same place (space bar)");
+    addChildComponent (stopButton);
     recordButton.getProperties().set ("accent", true);
     recordButton.onClick = [this]
     {
         if (proc.isRecording()) { proc.stopRecording(); recordButton.setToggleState (false, juce::dontSendNotification); recordButton.setButtonText ("REC"); }
         else if (proc.startRecording()) recordButton.setToggleState (true, juce::dontSendNotification);
     };
-    filesButton.onClick = [this]
-    {
-        auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Timewind");
-        dir.createDirectory();
-        if (proc.lastRecording.existsAsFile()) proc.lastRecording.revealToUser(); else dir.startAsProcess();
-    };
+    recordButton.setTooltip ("Record everything you hear to a WAV file (MORE > Open the recordings folder)");
     addAndMakeVisible (recordButton);
-    addAndMakeVisible (filesButton);
     screenButton.onClick = [this]
     {
         if (onFullScreen) onFullScreen();
     };
+    screenButton.getProperties().set ("accent", true);
+    screenButton.setTooltip ("Fill the whole screen. Esc brings it back. Double-clicking the bar does the same.");
     addAndMakeVisible (screenButton);
     fullButton.onClick = [this] { openFullCamera (true); };
-    fullButton.getProperties().set ("accent", true);
+    fullButton.setTooltip ("The full-window camera stage");
     addAndMakeVisible (fullButton);
     morph = std::make_unique<MorphPanel> (proc);
     morph->onModMenu = [this] (ModSlider& sl) { showModMenu (sl); };
@@ -1030,7 +1135,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     morphButton.setClickingTogglesState (false);
     morphButton.onClick = [this] { showMorph (! morph->isVisible()); };
     addAndMakeVisible (morphButton);
-    undoButton.setTooltip ("Take back the last knob, menu or switch you changed, or the last preset you loaded");
+    undoButton.setTooltip ("Take back the last knob, menu or switch you changed, or the last preset you loaded (Ctrl+Z)");
     undoButton.onClick = [this] { if (proc.undo()) refreshPatch(); };
     addAndMakeVisible (undoButton);
 
@@ -1038,7 +1143,13 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     fullCam->onClose = [this] { openFullCamera (false); };
     addChildComponent (*fullCam);
 
-    setSize (designW, designH);
+    for (auto* b : { &undoButton, &stopButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton })
+        b->getProperties().set ("toolbar", true);
+    for (auto& b : pageButtons) b.getProperties().set ("toolbar", true);
+    tips = std::make_unique<juce::TooltipWindow> (this, 700);
+    perform->setTab (juce::jlimit (0, PerformPanel::NumTabs - 1, proc.uiTab));
+    setPage (proc.uiPage);
+    setSize (1280, 740);
     lastPatch = proc.getPatchString();
     startTimerHz (30);
 }
@@ -1049,7 +1160,6 @@ void MainView::buildModule (int specIndex)
 {
     const auto& sp = specs[(size_t) specIndex];
     const int top = rowTop (sp.row), h = rowHeight (sp.row);
-    moduleRects.push_back ({ sp.x, top, sp.w, h });
 
     int y0 = top + 44;
     if (sp.module == M_ARP) { arpLedArea = { sp.x + 12, top + 40, sp.w - 24, 14 }; y0 += 20; }
@@ -1073,10 +1183,11 @@ void MainView::buildModule (int specIndex)
             s->setPopupDisplayEnabled (true, true, this, 900);
             s->setBounds (cell.withSizeKeepingCentre (46, 46).withY (cell.getY() + 1));
             s->setMouseDragSensitivity (220);
-            addAndMakeVisible (*s);
+            place (*s, specIndex);
             sliderAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, cd.param, *s));
+            makeReadable (*s, proc.apvts.getParameter (cd.param));
             sliders.push_back (std::move (s));
-            labels.push_back ({ { cell.getX() - 6, cell.getY() + 48, cell.getWidth() + 12, 14 }, cd.label, false });
+            labels.push_back ({ { cell.getX() - 6, cell.getY() + 48, cell.getWidth() + 12, 14 }, cd.label, false, specIndex });
         }
         else if (cd.kind == 1)
         {
@@ -1084,19 +1195,19 @@ void MainView::buildModule (int specIndex)
             if (auto* param = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (cd.param)))
                 cb->addItemList (param->choices, 1);
             cb->setBounds (cell.getX() + 3, cell.getY() + 14, cell.getWidth() - 6, 22);
-            addAndMakeVisible (*cb);
+            place (*cb, specIndex);
             comboAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, cd.param, *cb));
             combos.push_back (std::move (cb));
-            labels.push_back ({ { cell.getX(), cell.getY() + 42, cell.getWidth(), 14 }, cd.label, false });
+            labels.push_back ({ { cell.getX(), cell.getY() + 42, cell.getWidth(), 14 }, cd.label, false, specIndex });
         }
         else
         {
             auto t = std::make_unique<juce::ToggleButton>();
             t->setBounds (cell.withSizeKeepingCentre (48, 40).withY (cell.getY() + 4));
-            addAndMakeVisible (*t);
+            place (*t, specIndex);
             toggleAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, cd.param, *t));
             toggles.push_back (std::move (t));
-            labels.push_back ({ { cell.getX() - 6, cell.getY() + 48, cell.getWidth() + 12, 14 }, cd.label, false });
+            labels.push_back ({ { cell.getX() - 6, cell.getY() + 48, cell.getWidth() + 12, 14 }, cd.label, false, specIndex });
         }
     }
 
@@ -1110,11 +1221,11 @@ void MainView::buildModule (int specIndex)
     for (int i = 0; i < NumOuts; ++i) if (outDefs[i].module == sp.module) outsList.push_back (i);
 
     const int jackW = 44, jackH = 46;
-    auto place = [&] (int jackIdx, bool isOut, int x, int yy)
+    auto placeJack = [&] (int jackIdx, bool isOut, int x, int yy)
     {
         auto& jack = isOut ? *outJacks[(size_t) jackIdx] : *inJacks[(size_t) jackIdx];
         jack.setBounds (x + jackW / 2 - 17, yy + 11, 34, 36);
-        labels.push_back ({ { x - 4, yy + 2, jackW + 8, 12 }, isOut ? outDefs[jackIdx].label : inDefs[jackIdx].label, true });
+        labels.push_back ({ { x - 4, yy + 2, jackW + 8, 12 }, isOut ? outDefs[jackIdx].label : inDefs[jackIdx].label, true, specIndex });
     };
 
     if (sp.compactJacks)
@@ -1122,10 +1233,10 @@ void MainView::buildModule (int specIndex)
         const int total = (int) (ins.size() + outsList.size());
         const int y = top + h - 10 - jackH;
         const int x0 = sp.x + sp.w - 12 - total * jackW;
-        for (size_t k = 0; k < ins.size(); ++k) place (ins[k], false, x0 + (int) k * jackW, y);
+        for (size_t k = 0; k < ins.size(); ++k) placeJack (ins[k], false, x0 + (int) k * jackW, y);
         const int xo = x0 + (int) ins.size() * jackW;
-        if (! outsList.empty()) outputPlates.push_back ({ xo - 2, y - 4, (int) outsList.size() * jackW + 4, jackH + 6 });
-        for (size_t k = 0; k < outsList.size(); ++k) place (outsList[k], true, xo + (int) k * jackW, y);
+        if (! outsList.empty()) outputPlates.push_back ({ { xo - 2, y - 4, (int) outsList.size() * jackW + 4, jackH + 6 }, specIndex });
+        for (size_t k = 0; k < outsList.size(); ++k) placeJack (outsList[k], true, xo + (int) k * jackW, y);
         return;
     }
 
@@ -1133,7 +1244,7 @@ void MainView::buildModule (int specIndex)
     auto rowsFor = [perRow] (size_t n) { return n == 0 ? 0 : (int) ((n + (size_t) perRow - 1) / (size_t) perRow); };
     const int outRows = rowsFor (outsList.size()), inRows = rowsFor (ins.size());
     const int y = top + h - 10 - outRows * jackH;
-    if (outRows > 0) outputPlates.push_back ({ sp.x + 5, y - 4, sp.w - 10, outRows * jackH + 6 });
+    if (outRows > 0) outputPlates.push_back ({ { sp.x + 5, y - 4, sp.w - 10, outRows * jackH + 6 }, specIndex });
 
     auto placeRow = [&] (const std::vector<int>& list, bool isOut, int yStart)
     {
@@ -1142,7 +1253,7 @@ void MainView::buildModule (int specIndex)
             const int row = (int) k / perRow, col = (int) k % perRow;
             const int inThisRow = juce::jmin (perRow, (int) list.size() - row * perRow);
             const int x = sp.x + (sp.w - inThisRow * jackW) / 2 + col * jackW;
-            place (list[k], isOut, x, yStart + row * jackH);
+            placeJack (list[k], isOut, x, yStart + row * jackH);
         }
     };
     placeRow (outsList, true, y);
@@ -1153,52 +1264,74 @@ void MainView::paint (juce::Graphics& g)
 {
     g.fillAll (bg);
 
-    // Header, in the site's voice
-    g.setColour (fg);
-    g.setFont (dwui::font (28.0f).withExtraKerningFactor (0.02f));
-    g.drawText ("Timewind", 16, 8, 200, 40, juce::Justification::centredLeft);
-    g.setColour (fg3);
-    g.setFont (dwui::font (13.0f));
-    g.drawText ("Grow sound with your hands.", 150, 8, 260, 40, juce::Justification::centredLeft);
-    g.setColour (fg3);
-    g.setFont (dwui::font (11.0f));
-    g.drawFittedText ("drag jacks to patch, right-click to unplug\nright-click a knob: LFO, drift or your hand",
-                      330, 8, 205, 40, juce::Justification::centredLeft, 2);
-    g.setColour (rule);
-    g.drawHorizontalLine (52, 0.0f, (float) getWidth());
-    if (shownMorphPos >= 0.0f)
+    // The toolbar and the page tabs, at their real size
+    if (g.clipRegionIntersects ({ 0, 0, getWidth(), headerPixels() }))
     {
-        const auto mb = morphBar.toFloat();
-        g.setColour (fg3);
-        g.fillRect (mb.getX(), mb.getCentreY() - 0.5f, mb.getWidth(), 1.0f);
-        g.setFont (dwui::font (8.5f));
-        drawGlowDot (g, { mb.getX() + mb.getWidth() * juce::jlimit (0.0f, 1.0f, shownMorphPos), mb.getCentreY() }, 1.0f, 2.2f);
-    }
-
-    // Modules
-    for (size_t i = 0; i < specs.size(); ++i)
-    {
-        const auto& sp = specs[i];
-        const auto r = moduleRects[i].toFloat().reduced (2.0f, 0.0f);
-        // A little depth: lighter at the top, a bright top edge, darker towards the jacks.
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff101010), r.getX(), r.getY(), juce::Colour (0xff040404), r.getX(), r.getBottom(), false));
-        g.fillRect (r);
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.addTransform (juce::AffineTransform::scale (barScale));
+        const int barW = juce::roundToInt ((float) getWidth() / barScale) + 1;
+        g.setColour (juce::Colour (0xff0d0d0d));
+        g.fillRect (0, 0, barW, headerH);
         g.setColour (rule);
-        g.drawRect (r, 1.0f);
-        g.setColour (juce::Colour (0x38ffffff));
-        g.fillRect (r.getX() + 1.0f, r.getY(), r.getWidth() - 2.0f, 1.0f);
-        g.setColour (fg);
-        g.setFont (dwui::font (15.0f));
-        g.drawText (sp.title, (int) r.getX() + 10, (int) r.getY() + 6, (int) r.getWidth() - 20, 18, juce::Justification::left);
-        g.setColour (fg3);
-        g.setFont (dwui::font (10.5f));
-        g.drawText (sp.subtitle, (int) r.getX() + 10, (int) r.getY() + 22, (int) r.getWidth() - 20, 13, juce::Justification::left);
-        g.setColour (acid);
-        g.fillRect (r.getX() + 10.0f, r.getY() + 37.0f, 14.0f, 1.0f);
+        g.fillRect (0, headerH - 1, barW, 1);
+        if (! titleArea.isEmpty())
+        {
+            g.setColour (fg);
+            g.setFont (dwui::font (25.0f).withExtraKerningFactor (0.02f));
+            g.drawText ("Timewind", titleArea, juce::Justification::centredLeft);
+        }
+        if (! hintArea.isEmpty())
+        {
+            const char* hints[] { "Click a sound's name on the right to open its controls", "Click a jack to connect it, or drag a cable",
+                                  "Click a jack to connect it, or drag a cable", "Drop a sound file on Grain or Dream to play it", "Turn ON for a bass line under the arp",
+                                  "Right-click any knob to make it move by itself", "Click the picture for the full camera stage", "Click a module's name to see it big" };
+            g.setColour (fg3);
+            g.setFont (dwui::font (13.0f));
+            g.drawFittedText (hints[page], hintArea, juce::Justification::centredRight, 2, 0.9f);
+        }
+        if (shownMorphPos >= 0.0f && morphButton.isVisible())
+        {
+            const auto mb = morphBar.toFloat();
+            g.setColour (fg3);
+            g.fillRect (mb.getX(), mb.getCentreY() - 0.5f, mb.getWidth(), 1.0f);
+            drawGlowDot (g, { mb.getX() + mb.getWidth() * juce::jlimit (0.0f, 1.0f, shownMorphPos), mb.getCentreY() }, 1.0f, 2.2f);
+        }
     }
 
-    for (auto& pl : outputPlates)
+    // The modules on this page, each drawn where it sits in the whole rack and then moved into place
+    for (int i = 0; i < (int) specs.size(); ++i)
     {
+        const auto& un = units[(size_t) i];
+        if (! un.visible) continue;
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.addTransform (juce::AffineTransform::translation (un.offset.toFloat()).followedBy (pageFit));
+        if (g.clipRegionIntersects (un.home)) paintModule (g, i);
+    }
+}
+
+void MainView::paintModule (juce::Graphics& g, int unit)
+{
+    const auto& sp = specs[(size_t) unit];
+    const auto r = units[(size_t) unit].home.toFloat().reduced (2.0f, 0.0f);
+    // A little depth: lighter at the top, a bright top edge, darker towards the jacks.
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff101010), r.getX(), r.getY(), juce::Colour (0xff040404), r.getX(), r.getBottom(), false));
+    g.fillRect (r);
+    g.setColour (rule);
+    g.drawRect (r, 1.0f);
+    g.setColour (juce::Colour (0x38ffffff));
+    g.fillRect (r.getX() + 1.0f, r.getY(), r.getWidth() - 2.0f, 1.0f);
+    g.setColour (fg);
+    g.setFont (dwui::font (15.0f));
+    g.drawText (sp.title, (int) r.getX() + 10, (int) r.getY() + 6, (int) r.getWidth() - 20, 18, juce::Justification::left);
+    g.setColour (fg3);
+    g.setFont (dwui::font (10.5f));
+    g.drawText (sp.subtitle, (int) r.getX() + 10, (int) r.getY() + 22, (int) r.getWidth() - 20, 13, juce::Justification::left);
+    g.setColour (acid);
+    g.fillRect (r.getX() + 10.0f, r.getY() + 37.0f, 14.0f, 1.0f);
+
+    for (auto& [pl, u] : outputPlates)
+    {
+        if (u != unit) continue;
         g.setColour (acid.withAlpha (0.05f));
         g.fillRect (pl.toFloat());
         g.setColour (acid.withAlpha (0.18f));
@@ -1207,11 +1340,12 @@ void MainView::paint (juce::Graphics& g)
 
     for (auto& l : labels)
     {
-        g.setColour (l.jack ? fg3 : juce::Colour (0xc0ffffff));
+        if (l.unit != unit) continue;
+        g.setColour (l.jack ? fg3 : juce::Colour (0xd8ffffff));
         g.setFont (dwui::font (l.jack ? 10.0f : 11.5f).withExtraKerningFactor (0.05f));
         g.drawFittedText (l.text, l.r, juce::Justification::centred, 1, 0.85f);
     }
-    if (! dreamNameArea.isEmpty())
+    if (unit == dreamUnit)
     {
         g.setColour (fg2);
         g.setFont (dwui::font (10.5f).withExtraKerningFactor (0.06f));
@@ -1219,6 +1353,7 @@ void MainView::paint (juce::Graphics& g)
     }
 
     // Hand Play: where your hand sits between the three worlds
+    if (unit == handPlayUnit)
     {
         const int t0 = rowTop (0);
         const auto bar = juce::Rectangle<float> ((float) playRect.getX() + 40, (float) t0 + 262, 144, 1);
@@ -1239,7 +1374,7 @@ void MainView::paint (juce::Graphics& g)
     }
 
     // Arp steps
-    if (! arpLedArea.isEmpty())
+    if (unit == arpUnit)
     {
         const int step = proc.arpStep.load(), len = proc.arpLength.load();
         const float gate = proc.monitor[O_ARP_GATE].load();
@@ -1254,11 +1389,169 @@ void MainView::paint (juce::Graphics& g)
 
     const int ledOuts[] { O_LFO1, O_LFO2, O_ENV1, O_ENV2 };
     for (int i = 0; i < 4; ++i)
-        if (! moduleLedAreas[(size_t) i].isEmpty())
+        if (outUnit[(size_t) ledOuts[i]] == unit)
         {
             const float v = proc.monitor[(size_t) ledOuts[i]].load();
             drawGlowDot (g, moduleLedAreas[(size_t) i].getCentre().toFloat(), i < 2 ? v * 0.5f + 0.5f : v, 3.0f);
         }
+}
+
+//==============================================================================
+// Pages
+int MainView::unitOf (int module) const
+{
+    for (int i = 0; i < (int) specs.size(); ++i) if (specs[(size_t) i].module == module) return i;
+    jassertfalse;
+    return 0;
+}
+
+MainView::PageDef MainView::pageDef (int p) const
+{
+    PageDef d;
+    // Modules side by side, left to right
+    auto row = [&] (std::initializer_list<int> modules, int y = 0)
+    {
+        int x = 0;
+        for (int m : modules)
+        {
+            const int u = unitOf (m);
+            d.mods.push_back ({ u, x, y });
+            x += units[(size_t) u].home.getWidth();
+            d.h = juce::jmax (d.h, y + units[(size_t) u].home.getHeight());
+        }
+        d.w = juce::jmax (d.w, x);
+    };
+    switch (p)
+    {
+        case PagePlay:
+            d.mods = { { performUnit, 0, 0 }, { quickUnit, 0, 312 }, { layersUnit, 706, 0, 482 } };
+            d.w = 976; d.h = 482;
+            break;
+        case PageNotes:    row ({ M_CLOCK, M_ARP, M_VCO1, M_VCO2, M_NOISE, M_LFO1, M_LFO2 }); break;
+        case PageFilters:  row ({ M_ENV1, M_ENV2, M_MIX, M_VCF1, M_VCF2, M_VCA1, M_VCA2, M_MASTER }); break;
+        case PagePads:     row ({ M_GRAIN, M_DREAM, M_DRONE }); break;
+        case PageBass:     row ({ -8, M_BASS }); break;
+        case PageEffects:  row ({ -4, -1, -2, M_MASTER }); break;
+        case PageHand:     row ({ -3, M_CAMERA }); break;
+        default:
+            for (int i = 0; i < (int) units.size(); ++i)
+                if (i != quickUnit) d.mods.push_back ({ i, units[(size_t) i].home.getX(), units[(size_t) i].home.getY() - 60 });
+            d.w = rackW; d.h = rackH;
+            break;
+    }
+    return d;
+}
+
+int MainView::pageOfUnit (int unit) const
+{
+    for (int p = 0; p < PageRack; ++p)
+        for (const auto& m : pageDef (p).mods) if (m.unit == unit) return p;
+    return PageRack;
+}
+
+void MainView::setPage (int p)
+{
+    page = juce::jlimit (0, NumPages - 1, p);
+    proc.uiPage = page;
+    for (int i = 0; i < NumPages; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+    layoutPage();
+}
+
+void MainView::layoutPage()
+{
+    if (cables == nullptr || layers == nullptr) return;
+    const auto def = pageDef (page);
+    for (auto& u : units) u.visible = false;
+    int layersH = rowHeight (2);
+    for (const auto& m : def.mods)
+    {
+        auto& u = units[(size_t) m.unit];
+        u.visible = true;
+        u.offset = { m.x - u.home.getX(), m.y - u.home.getY() };
+        if (m.unit == layersUnit && m.h > 0) layersH = m.h;
+    }
+    units[(size_t) layersUnit].home.setHeight (layersH);
+    layers->setBounds (1508, rowTop (2) + 44, 256, layersH - 52);
+
+    // As big as it fits below the toolbar, up to twice the size, centred.
+    const auto area = getLocalBounds().withTrimmedTop (headerPixels()).reduced (6).toFloat();
+    const float scale = juce::jlimit (0.1f, 2.0f, juce::jmin (area.getWidth() / (float) def.w, area.getHeight() / (float) def.h));
+    const float ox = area.getX() + (area.getWidth() - (float) def.w * scale) * 0.5f;
+    const float oy = area.getY() + (area.getHeight() - (float) def.h * scale) * 0.5f;
+    pageFit = juce::AffineTransform::scale (scale).translated (ox, oy);
+
+    for (auto& [c, u] : placed)
+    {
+        c->setTransform (juce::AffineTransform::translation (units[(size_t) u].offset.toFloat()).followedBy (pageFit));
+        c->setVisible (units[(size_t) u].visible);
+    }
+    cables->setTransform (pageFit);
+    cables->setBounds (0, 0, def.w, juce::jmax (def.h, (int) ((area.getBottom() - oy) / scale)));   // cables may hang below the modules
+    cables->setVisible (page != PagePlay);
+    repaint();
+}
+
+void MainView::repaintUnit (int unit, juce::Rectangle<int> r)
+{
+    const auto& u = units[(size_t) unit];
+    if (u.visible) repaint ((r + u.offset).toFloat().transformedBy (pageFit).getSmallestIntegerContainer().expanded (1));
+}
+
+int MainView::unitHeaderAt (juce::Point<float> pos) const
+{
+    if (page != PageRack) return -1;
+    const auto p = pos.transformedBy (pageFit.inverted());
+    for (int i = 0; i < (int) specs.size(); ++i)
+        if ((units[(size_t) i].home + units[(size_t) i].offset).withHeight (40).toFloat().contains (p)) return i;
+    return -1;
+}
+
+void MainView::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (unitHeaderAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void MainView::mouseDown (const juce::MouseEvent& e)
+{
+    if (const int u = unitHeaderAt (e.position); u >= 0) { setMouseCursor (juce::MouseCursor::NormalCursor); setPage (pageOfUnit (u)); }
+}
+
+void MainView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int bar = juce::roundToInt ((float) barH * barScale);
+    if (e.y < bar && e.getMouseDownY() < bar && onFullScreen) onFullScreen();
+}
+
+bool MainView::handleKey (const juce::KeyPress& k)
+{
+    if (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone)   // in a host these are the host's
+    {
+        if (k == juce::KeyPress::spaceKey)
+        {
+            if (! spaceHeld) toggleStopped();   // once a press, however long it's held
+            spaceHeld = true;
+            return true;
+        }
+        if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { undoButton.triggerClick(); return true; }
+    }
+    const int n = (int) k.getTextCharacter() - '1';
+    if (n < 0 || n >= NumPages || k.getModifiers().isAnyModifierKeyDown()) return false;
+    setPage (n);
+    return true;
+}
+
+void MainView::toggleStopped() { proc.stopped.store (! proc.stopped.load()); }
+
+void MainView::openLayer (int k)
+{
+    // In the order of DriftwerkProcessor::layerDefs
+    using P = PerformPanel;
+    const int tabs[] { P::ArpSound, -PageFilters, P::Drone, -PagePads, -PagePads, P::Chords, P::Loops, P::Organism, P::Pulse, P::Pulse * 100 + 2,
+                       -PageBass, P::Texture, P::Words, P::Memory };
+    static_assert (sizeof (tabs) / sizeof (tabs[0]) == DriftwerkProcessor::numLayers);
+    if (tabs[k] < 0) { setPage (-tabs[k]); return; }
+    if (page != PageRack) setPage (PagePlay);
+    showPerformTab (tabs[k]);
 }
 
 void MainView::showPerformTab (int t)
@@ -1266,7 +1559,20 @@ void MainView::showPerformTab (int t)
     if (t >= 100) { perform->setTab (t / 100); perform->setPulsePage (t % 100); }   // 601: the PULSE tab's SOUND page
     else perform->setTab (t);
 }
-void MainView::setFullScreenLabel (bool isFull) { screenButton.setButtonText (isFull ? "EXIT FULL" : "FULL SCREEN"); }
+void MainView::setFullScreenLabel (bool isFull)
+{
+    showsFull = isFull;
+    screenButton.setButtonText (isFull ? "EXIT FULL SCREEN" : "FULL SCREEN");
+    layoutToolbar();
+    repaint();
+}
+
+void MainView::setButtonInTitleBar (bool b)
+{
+    buttonInTitleBar = b;
+    layoutToolbar();
+    repaint();
+}
 
 void MainView::openFullCamera (bool open)
 {
@@ -1283,21 +1589,182 @@ void MainView::showMorph (bool open)
 
 void MainView::resized()
 {
-    cables->setBounds (getLocalBounds());
     fullCam->setBounds (getLocalBounds());
-    morphButton.setBounds (getWidth() - 1044, 14, 78, 26);
-    undoButton.setBounds (getWidth() - 1122, 14, 72, 26);
-    morphBar = { morphButton.getX() + 6, 43, morphButton.getWidth() - 12, 5 };
-    morph->setBounds (morphButton.getX() - 150, 56, 460, 214);
-    recordButton.setBounds (getWidth() - 958, 14, 76, 26);
-    filesButton.setBounds (getWidth() - 878, 14, 88, 26);
-    screenButton.setBounds (getWidth() - 786, 14, 98, 26);
-    fullButton.setBounds (getWidth() - 684, 14, 76, 26);
-    presetBox.setBounds (getWidth() - 600, 14, 152, 26);
-    presetSaveButton.setBounds (getWidth() - 444, 14, 50, 26);
-    randomButton.setBounds (getWidth() - 390, 14, 130, 26);
-    clearButton.setBounds (getWidth() - 252, 14, 100, 26);
-    dimButton.setBounds (getWidth() - 144, 14, 128, 26);
+    layoutToolbar();
+    layoutPage();
+}
+
+void MainView::layoutToolbar()
+{
+    // Never smaller than life, and bigger on a big screen.
+    barScale = juce::jlimit (1.0f, 1.8f, juce::jmin ((float) getWidth() / 1280.0f, (float) getHeight() / 760.0f));
+    const auto zoom = juce::AffineTransform::scale (barScale);
+    for (auto* b : { &prevButton, &nextButton, &presetSaveButton, &newSceneButton, &undoButton, &screenButton, &moreButton, &morphButton, &fullButton, &recordButton, &stopButton })
+        b->setTransform (zoom);
+    for (auto& b : pageButtons) b.setTransform (zoom);
+    presetBox.setTransform (zoom);
+
+    const int w = (int) ((float) getWidth() / barScale), h = 36, y = (barH - h) / 2, gap = 6;
+    // What doesn't fit in a narrow window goes, least used first; it's all in MORE too.
+    // One FULL SCREEN is enough: the app's window has it in the title bar, which full screen covers.
+    const bool showStop = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+    const bool showScreen = showsFull || ! buttonInTitleBar;
+    int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 8 * gap + 24 + (showScreen ? 150 + gap : 0) + (showStop ? 72 + gap : 0);
+    auto fits = [&] (int extra) { const bool ok = need + extra + gap <= w; if (ok) need += extra + gap; return ok; };
+    const bool showTitle = fits (124), showCamera = fits (84), showMorphButton = fits (78);
+
+    int x = 14;
+    titleArea = showTitle ? juce::Rectangle<int> (x, 0, 124, barH) : juce::Rectangle<int>();
+    if (showTitle) x += 124 + gap;
+    auto left = [&] (juce::Component& c, int cw) { c.setBounds (x, y, cw, h); x += cw + gap; };
+    left (prevButton, 36);
+    left (presetBox, 170 + juce::jlimit (0, 130, w - need));
+    left (nextButton, 36);
+    left (presetSaveButton, 60);
+    left (newSceneButton, 104);
+    left (undoButton, 66);
+    int r = w - 12;
+    auto right = [&] (juce::Component& c, int cw) { c.setBounds (r - cw, y, cw, h); r -= cw + gap; };
+    if (showScreen) right (screenButton, 150);
+    screenButton.setVisible (showScreen);
+    right (moreButton, 72);
+    if (showMorphButton) right (morphButton, 78);
+    if (showCamera) right (fullButton, 84);
+    right (recordButton, 72);
+    if (showStop) right (stopButton, 72);
+    stopButton.setVisible (showStop);
+    morphButton.setVisible (showMorphButton);
+    fullButton.setVisible (showCamera);
+    morphBar = { morphButton.getX() + 6, y + h + 2, morphButton.getWidth() - 12, 5 };
+    const float ms = 1.3f;   // on top of the bar's own scale
+    morph->setTransform (juce::AffineTransform::scale (ms * barScale));
+    morph->setBounds ((int) ((float) (w - 12) / ms) - 460, (int) ((float) (headerH + 4) / ms), 460, 214);
+
+    // The pages
+    const int tw = juce::jmin (128, (w - 24 - (NumPages - 1) * 4) / NumPages);
+    for (int i = 0; i < NumPages; ++i) pageButtons[i].setBounds (12 + i * (tw + 4), barH, tw, 36);
+    const int hx = 12 + NumPages * (tw + 4) + 10;
+    hintArea = w - hx - 14 >= 150 ? juce::Rectangle<int> (hx, barH, w - hx - 14, 36) : juce::Rectangle<int>();
+}
+
+std::unique_ptr<juce::PropertiesFile> MainView::settings()
+{
+    juce::PropertiesFile::Options o;
+    o.millisecondsBeforeSaving = -1;
+    return std::make_unique<juce::PropertiesFile> (DriftwerkProcessor::userPresetFolder().getSiblingFile ("window.settings"), o);
+}
+
+void MainView::showMoreMenu()
+{
+    const bool always = settings()->getBoolValue ("openFullScreen");
+    juce::PopupMenu m, size;
+    m.setLookAndFeel (&lnf);
+    m.addItem (1, "Morph between two sounds...");
+    m.addItem (2, "Camera stage");
+    m.addItem (3, "Open the recordings folder");
+    m.addSeparator();
+    m.addSectionHeader ("CABLES");
+    m.addItem (4, "Random patch");
+    m.addItem (5, "Pull all cables");
+    m.addItem (6, "Dim the cables", true, cablesDimmed);
+    m.addSeparator();
+    m.addSectionHeader ("WINDOW");
+    size.addItem (20, "Small  (960 x 600)");
+    size.addItem (21, "Medium  (1280 x 760)");
+    size.addItem (22, "Large  (1600 x 950)");
+    size.addItem (23, "As big as my screen allows");
+    m.addSubMenu ("Size", size, onWindowSize != nullptr);
+    m.addItem (7, "Full screen");
+    m.addItem (8, "Always open in full screen", true, always);
+    juce::Component::SafePointer<MainView> safe (this);
+    m.showMenuAsync (dwui::menuAt (moreButton).withStandardItemHeight (28), [safe, always] (int r)
+    {
+        if (safe == nullptr || r == 0) return;
+        auto& v = *safe;
+        if (r == 1) v.showMorph (true);
+        else if (r == 2) v.openFullCamera (true);
+        else if (r == 3)
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Timewind");
+            dir.createDirectory();
+            if (v.proc.lastRecording.existsAsFile()) v.proc.lastRecording.revealToUser(); else dir.startAsProcess();
+        }
+        else if (r == 4) { v.proc.randomisePatch(); v.refreshPatch(); }
+        else if (r == 5) { for (int i = 0; i < NumIns; ++i) v.proc.disconnect (i); v.refreshPatch(); }
+        else if (r == 6) { v.cablesDimmed = ! v.cablesDimmed; v.cables->repaint(); }
+        else if (r == 7) { if (v.onFullScreen) v.onFullScreen(); }
+        else if (r == 8) { auto st = settings(); st->setValue ("openFullScreen", ! always); st->saveIfNeeded(); }
+        else if (v.onWindowSize)
+        {
+            const std::pair<int, int> sizes[] { { 960, 600 }, { 1280, 760 }, { 1600, 950 }, { 0, 0 } };
+            v.onWindowSize (sizes[r - 20].first, sizes[r - 20].second);
+        }
+    });
+}
+
+void MainView::stepPreset (int dir)
+{
+    // Through the menu in order, your own presets after the built-in ones.
+    const int n = presetBox.getNumItems();
+    int at = presetBox.getSelectedItemIndex();
+    if (at < 0) at = dir > 0 ? -1 : 0;
+    for (int k = 0; k < n; ++k)
+    {
+        at = (at + dir + n) % n;
+        if (presetBox.isItemEnabled (presetBox.getItemId (at))) { presetBox.setSelectedItemIndex (at, juce::sendNotification); return; }
+    }
+}
+
+//==============================================================================
+// Jacks: which page they're on, and the menu that connects one without dragging
+bool MainView::jackOnPage (bool output, int idx) const
+{
+    return units[(size_t) (output ? outUnit[(size_t) idx] : inUnit[(size_t) idx])].visible;
+}
+
+juce::String MainView::jackName (bool output, int idx) const
+{
+    const auto& d = output ? outDefs[idx] : inDefs[idx];
+    return juce::String (specs[(size_t) unitOf (d.module)].title) + " " + d.label;
+}
+
+void MainView::showJackMenu (JackComponent& j)
+{
+    juce::PopupMenu m;
+    m.setLookAndFeel (&lnf);
+    const bool out = j.isOutput;
+    const int idx = j.idx;
+    m.addSectionHeader (jackName (out, idx) + (out ? " goes to..." : " comes from..."));
+    bool any = false;
+    // The other kind of jack, module by module
+    for (int u = 0; u < (int) specs.size(); ++u)
+    {
+        juce::PopupMenu sub;
+        bool ticked = false;
+        for (int k = 0; k < (out ? (int) NumIns : (int) NumOuts); ++k)
+        {
+            if ((out ? inUnit[(size_t) k] : outUnit[(size_t) k]) != u) continue;
+            const int src = proc.patch[(size_t) (out ? k : idx)].load();
+            const bool on = out ? src == idx : src == k;
+            ticked = ticked || on;
+            juce::String text = out ? inDefs[k].label : outDefs[k].label;
+            if (out && src >= 0 && ! on) text << "   (now from " << jackName (true, src) << ")";
+            sub.addItem (100 + k, text, true, on);
+        }
+        any = any || ticked;
+        if (sub.getNumItems() > 0) m.addSubMenu (specs[(size_t) u].title, sub, true, nullptr, ticked);
+    }
+    m.addSeparator();
+    m.addItem (1, "Unplug", any);
+    juce::Component::SafePointer<JackComponent> safe (&j);
+    m.showMenuAsync (dwui::menuAt (j).withStandardItemHeight (26), [this, safe, out, idx] (int r)
+    {
+        if (safe == nullptr || r == 0) return;
+        if (r == 1) { clearJack (*safe); return; }
+        const int o = out ? idx : r - 100, i = out ? r - 100 : idx;
+        if (proc.patch[(size_t) i].load() == o) proc.disconnect (i); else proc.connect (o, i);   // pick a ticked one to unplug it
+        refreshPatch();
+    });
 }
 
 //==============================================================================
@@ -1326,6 +1793,7 @@ void MainView::showPresetSaveMenu()
 {
     const auto mine = proc.userPresetName;
     juce::PopupMenu m;
+    m.setLookAndFeel (&lnf);
     m.addItem (1, "Save as a new preset...");
     if (mine.isNotEmpty())
     {
@@ -1335,7 +1803,7 @@ void MainView::showPresetSaveMenu()
     m.addSeparator();
     m.addItem (4, "Show the presets folder");
     juce::Component::SafePointer<MainView> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetSaveButton), [safe, mine] (int r)
+    m.showMenuAsync (dwui::menuAt (presetSaveButton), [safe, mine] (int r)
     {
         if (safe == nullptr || r == 0) return;
         auto& self = *safe;
@@ -1407,7 +1875,7 @@ void MainView::chooseDreamSound()
         {
             const auto f = fc.getResult();
             if (f.existsAsFile() && proc.loadDreamSound (f)) useDreamSound();
-            repaint (dreamNameArea);
+            repaintUnit (dreamUnit, dreamNameArea);
         });
 }
 
@@ -1419,16 +1887,18 @@ void MainView::useDreamSound()
         ds->setValueNotifyingHost (ds->convertTo0to1 ((float) DriftwerkProcessor::dreamMySound));
         ds->endChangeGesture();
     }
-    repaint (dreamNameArea);
+    repaintUnit (dreamUnit, dreamNameArea);
 }
 
 void MainView::filesDropped (const juce::StringArray& files, int x, int y)
 {
     grainView->dragHover = false;
-    if (perform != nullptr && perform->isVisible() && perform->getBounds().contains (x, y) && ! files.isEmpty())
-        if (perform->fileDropped (files[0], juce::Point<int> (x, y) - perform->getPosition()))
+    const juce::Point<int> at (x, y);
+    if (perform->isVisible() && ! files.isEmpty())
+        if (const auto p = perform->getLocalPoint (this, at); perform->getLocalBounds().contains (p) && perform->fileDropped (files[0], p))
             return;
-    if (dreamRect.contains (x, y))
+    const auto& du = units[(size_t) dreamUnit];
+    if (du.visible && (dreamRect + du.offset).toFloat().contains (at.toFloat().transformedBy (pageFit.inverted())))
     {   // Dropped on DREAM: it becomes MY SOUND there.
         for (auto& path : files)
             if (proc.loadDreamSound (juce::File (path))) { useDreamSound(); break; }
@@ -1486,7 +1956,7 @@ struct DepthItem : public juce::PopupMenu::CustomComponent
         slider.onDragEnd = [this] { proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true)); };
         addAndMakeVisible (slider);
     }
-    void getIdealSize (int& w, int& h) override { w = 240; h = 30; }
+    void getIdealSize (int& w, int& h) override { w = 280; h = 38; }
     void resized() override { slider.setBounds (getLocalBounds().reduced (10, 5)); }
     DriftwerkProcessor& proc;
     const int idx;
@@ -1514,6 +1984,7 @@ void MainView::showModMenu (ModSlider& s)
                               { O_CAM_FIST, "Fist  (fingers curled)" }, { O_CAM_TILT, "Tilt  (hand leaning)" } };
 
     juce::PopupMenu m;
+    m.setLookAndFeel (&lnf);
     m.addSectionHeader ("Move this knob with...");
     for (auto& t : timeSources) m.addItem (1000 + t.out, t.name, true, current == t.out);
     juce::PopupMenu others, hands;
@@ -1527,7 +1998,7 @@ void MainView::showModMenu (ModSlider& s)
     m.addCustomItem (2, std::make_unique<DepthItem> (proc, s.paramIndex), nullptr, "Depth");
 
     juce::Component::SafePointer<ModSlider> safe (&s);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&s),
+    m.showMenuAsync (dwui::menuAt (s).withStandardItemHeight (26),
         [this, safe] (int r)
         {
             if (r == 0 || safe == nullptr) return;
@@ -1541,7 +2012,7 @@ void MainView::showModMenu (ModSlider& s)
 juce::Point<float> MainView::jackCentre (bool output, int idx) const
 {
     const auto& j = output ? *outJacks[(size_t) idx] : *inJacks[(size_t) idx];
-    const auto b = j.getBounds().toFloat();
+    const auto b = (j.getBounds() + units[(size_t) (output ? outUnit[(size_t) idx] : inUnit[(size_t) idx])].offset).toFloat();
     return { b.getCentreX(), b.getBottom() - 14.0f };
 }
 
@@ -1569,7 +2040,7 @@ void MainView::endDrag (juce::Point<float> pos)
     JackComponent* target = nullptr;
     for (auto* list : { &outJacks, &inJacks })
         for (auto& j : *list)
-            if (j->isVisible() && j->getBounds().expanded (4).contains (pos.toInt())) target = j.get();
+            if (j->isVisible() && jackCentre (j->isOutput, j->idx).getDistanceFrom (pos) < 21.0f) target = j.get();
     if (target != nullptr)
     {
         if (dragOut >= 0 && ! target->isOutput) proc.connect (dragOut, target->idx);
@@ -1596,11 +2067,11 @@ void MainView::refreshPatch()
 void MainView::timerCallback()
 {
     perform->refresh();
-    if (const auto dn = dreamLabelText(); dn != shownDreamName) { shownDreamName = dn; repaint (dreamNameArea); }
+    if (const auto dn = dreamLabelText(); dn != shownDreamName) { shownDreamName = dn; repaintUnit (dreamUnit, dreamNameArea); }
     if (proc.isRecording())
     {
         const int secs = (int) proc.recordingSeconds();
-        recordButton.setButtonText (juce::String::formatted ("REC %d:%02d", secs / 60, secs % 60));
+        recordButton.setButtonText (juce::String::formatted ("%d:%02d", secs / 60, secs % 60));
     }
     if (dragOut < 0 && dragIn < 0)
     {
@@ -1619,6 +2090,13 @@ void MainView::timerCallback()
         else if (want != 0 && presetBox.getSelectedId() != want) presetBox.setSelectedId (want, juce::dontSendNotification);
     }
 
+    if (const bool st = proc.stopped.load(); st != stopButton.getToggleState())
+    {
+        stopButton.setToggleState (st, juce::dontSendNotification);
+        stopButton.setButtonText (st ? "START" : "STOP");
+    }
+    if (spaceHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey)) spaceHeld = false;
+
     for (auto& sl : sliders) syncModRing (*sl, proc);
     if (morph->isVisible()) morph->refresh();
     if (const bool can = proc.canUndo(); can != undoButton.isEnabled()) undoButton.setEnabled (can);
@@ -1631,7 +2109,7 @@ void MainView::timerCallback()
             const auto& slot = *proc.mods[(size_t) k];
             mp = slot.source.load() >= 0 ? slot.now.load() : proc.apvts.getRawParameterValue ("morph.pos")->load();
         }
-        if (std::abs (mp - shownMorphPos) > 0.002f) { shownMorphPos = mp; repaint (morphBar.expanded (4)); }
+        if (std::abs (mp - shownMorphPos) > 0.002f) { shownMorphPos = mp; repaint ((morphBar.expanded (4).toFloat() * barScale).getSmallestIntegerContainer()); }
     }
 
     for (auto& j : outJacks)
@@ -1652,10 +2130,12 @@ void MainView::timerCallback()
     grainView->repaint();
     bassView->refresh();
     layers->refresh();
+    if (quick->isVisible()) quick->refresh();
     if ((++frameCounter & 1) == 0) { cameraView->repaint(); if (dragOut < 0 && dragIn < 0) cables->animate(); }
-    repaint (arpLedArea.expanded (8));
-    repaint (playRect.withTrimmedTop (250));
-    for (auto& r : moduleLedAreas) if (! r.isEmpty()) repaint (r.expanded (10));
+    repaintUnit (arpUnit, arpLedArea.expanded (8));
+    repaintUnit (handPlayUnit, playRect.withTrimmedTop (250));
+    const int ledOuts[] { O_LFO1, O_LFO2, O_ENV1, O_ENV2 };
+    for (int i = 0; i < 4; ++i) repaintUnit (outUnit[(size_t) ledOuts[i]], moduleLedAreas[(size_t) i].expanded (10));
 }
 
 //==============================================================================
@@ -1763,13 +2243,37 @@ LayersPanel::LayersPanel (DriftwerkProcessor& p) : proc (p)
         s.setMouseDragSensitivity (180);
         addAndMakeVisible (s);
         sAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, ld.level, s));
-        auto& m = mutes[k];
-        m.setButtonText ("M");
-        m.getProperties().set ("small", true);
-        m.setClickingTogglesState (true);
-        m.setTooltip (juce::String ("Mute ") + juce::String (ld.name).toLowerCase() + " (it keeps playing, you just don't hear it)");
-        addAndMakeVisible (m);
-        bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ld.mute, m));
+        makeReadable (s, proc.apvts.getParameter (ld.level));
+        auto& b = onButtons[k];
+        b.getProperties().set ("small", true);
+        b.setTooltip ("Switch " + juce::String (ld.name).toLowerCase() + " on or off");
+        b.onClick = [this, k] { setOn (k, ! isOn (k)); refresh(); };
+        addAndMakeVisible (b);
+        shownOn[k] = ! isOn (k);   // so the first refresh draws every button
+    }
+    refresh();
+}
+
+bool LayersPanel::isOn (int k) const
+{
+    const auto& ld = DriftwerkProcessor::layerDefs[k];
+    const auto up = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f; };
+    if (up (ld.mute) || (ld.on != nullptr && ! up (ld.on))) return false;
+    return juce::String (ld.on) != "brk.on" || up ("pulse.on");   // the break runs on PULSE's clock
+}
+
+void LayersPanel::setOn (int k, bool on)
+{
+    // The layers with a switch of their own use it (it's the same one as on their tab); the rest mute.
+    const auto& ld = DriftwerkProcessor::layerDefs[k];
+    if (! on) { proc.setParam (ld.on != nullptr ? ld.on : ld.mute, ld.on != nullptr ? 0.0f : 1.0f); return; }
+    proc.setParam (ld.mute, 0.0f);
+    if (ld.on == nullptr) return;
+    proc.setParam (ld.on, 1.0f);
+    if (juce::String (ld.on) == "brk.on" && proc.apvts.getRawParameterValue ("pulse.on")->load() < 0.5f)
+    {
+        proc.setParam ("brk.drums", 0.0f);   // you asked for the break, not for the drums as well
+        proc.setParam ("pulse.on", 1.0f);
     }
 }
 
@@ -1777,10 +2281,24 @@ void LayersPanel::resized()
 {
     for (int k = 0; k < DriftwerkProcessor::numLayers; ++k)
     {
-        const int y = k * rowH;
-        levels[k].setBounds (meterX + 10, y + 2, getWidth() - meterX - 10 - 36, rowH - 4);
-        mutes[k].setBounds (getWidth() - 30, y + 3, 28, rowH - 6);
+        const int y = rowY (k), h = rowY (k + 1) - y;
+        levels[k].setBounds (meterX + 10, y + 1, getWidth() - meterX - 18 - buttonW, h - 2);
+        onButtons[k].setBounds (getWidth() - buttonW - 1, y + 2, buttonW, h - 4);
     }
+}
+
+void LayersPanel::mouseMove (const juce::MouseEvent& e)
+{
+    int row = -1;
+    for (int k = 0; k < DriftwerkProcessor::numLayers; ++k) if (e.x < meterX - 6 && e.y >= rowY (k) && e.y < rowY (k + 1)) row = k;
+    if (row != hoverRow) { hoverRow = row; repaint(); }
+    setMouseCursor (row >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void LayersPanel::mouseUp (const juce::MouseEvent& e)
+{
+    mouseMove (e);
+    if (hoverRow >= 0 && ! e.mouseWasDraggedSinceMouseDown() && onOpenLayer) onOpenLayer (hoverRow);
 }
 
 void LayersPanel::refresh()
@@ -1788,20 +2306,23 @@ void LayersPanel::refresh()
     for (auto& l : levels) syncModRing (l, proc);
     for (int k = 0; k < DriftwerkProcessor::numLayers; ++k)
     {
-        const bool muted = mutes[k].getToggleState();
-        if (muted != shownMuted[k])
+        const int y = rowY (k), h = rowY (k + 1) - y;
+        const bool on = isOn (k);
+        if (on != shownOn[k])
         {
-            shownMuted[k] = muted;
-            levels[k].getProperties().set ("dim", muted);
+            shownOn[k] = on;
+            onButtons[k].setButtonText (on ? "ON" : "OFF");
+            onButtons[k].setToggleState (on, juce::dontSendNotification);
+            levels[k].getProperties().set ("dim", ! on);
             levels[k].repaint();
-            repaint (0, k * rowH, meterX + 10, rowH);
+            repaint (0, y, meterX + 10, h);
         }
         const float m = juce::jlimit (0.0f, 1.0f, std::sqrt (proc.layerMeter[(size_t) k].load()) * 1.6f);
         const float g = std::max (m, glow[k] * 0.82f);
         if (std::abs (g - glow[k]) > 0.02f || (g < 0.02f && glow[k] > 0.0f))
         {
             glow[k] = g < 0.02f ? 0.0f : g;
-            repaint (meterX - 10, k * rowH, 20, rowH);
+            repaint (meterX - 10, y, 20, h);
         }
     }
 }
@@ -1809,14 +2330,89 @@ void LayersPanel::refresh()
 void LayersPanel::paint (juce::Graphics& g)
 {
     using namespace dwui;
-    g.setFont (dwui::font (10.5f).withExtraKerningFactor (0.06f));
+    const float size = getHeight() > 380 ? 12.0f : 10.5f;
     for (int k = 0; k < DriftwerkProcessor::numLayers; ++k)
     {
-        const int y = k * rowH;
+        const int y = rowY (k), h = rowY (k + 1) - y;
         if (k > 0) { g.setColour (rule.withMultipliedAlpha (0.5f)); g.fillRect (0, y, getWidth(), 1); }
-        g.setColour (shownMuted[k] ? fg3 : fg2);
-        g.drawText (DriftwerkProcessor::layerDefs[k].name, 2, y, nameW, rowH, juce::Justification::centredLeft);
-        drawGlowDot (g, { (float) meterX, (float) y + rowH * 0.5f }, shownMuted[k] ? 0.0f : glow[k], 2.4f);
+        g.setFont (dwui::font (size).withExtraKerningFactor (0.03f));
+        g.setColour (k == hoverRow ? acid : (shownOn[k] ? fg : fg3));
+        g.drawFittedText (DriftwerkProcessor::layerDefs[k].name, 2, y, nameW - 4, h, juce::Justification::centredLeft, 1, 0.8f);
+        drawGlowDot (g, { (float) meterX, (float) y + (float) h * 0.5f }, shownOn[k] ? glow[k] : 0.0f, 2.8f);
+    }
+}
+
+//==============================================================================
+QuickPanel::QuickPanel (DriftwerkProcessor& p) : proc (p)
+{
+    // Inside a host the tempo comes from the host, so that place goes to how fast the arp changes.
+    const bool alone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+    const std::pair<const char*, const char*> defs[numKnobs] { alone ? std::pair<const char*, const char*> { "clk.bpm", "TEMPO" }
+                                                                     : std::pair<const char*, const char*> { "arp.mutate", "ARP CHANGE" },
+        { "arp.root", "KEY" }, { "arp.density", "ARP NOTES" }, { "vcf1.cut", "ARP TONE" }, { "echo.mix", "ECHO" },
+        { "hall.mix", "SPACE" }, { "tape.wow", "WARP" }, { "out.vol", "VOLUME" } };
+    for (int i = 0; i < numKnobs; ++i)
+    {
+        auto& k = knobs[i];
+        k.paramIndex = proc.paramIndex (defs[i].first);
+        k.onRightClick = [this, &k] { if (onModMenu) onModMenu (k); };
+        k.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true);
+        k.setMouseDragSensitivity (220);
+        addAndMakeVisible (k);
+        sAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, defs[i].first, k));
+        makeReadable (k, proc.apvts.getParameter (defs[i].first));
+        params[i] = proc.apvts.getParameter (defs[i].first);
+        names[i] = defs[i].second;
+    }
+    addAndMakeVisible (arpOn);
+    arpOn.setTooltip ("The arp: a melody that plays and changes by itself");
+    arpAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "arp.on", arpOn);
+    arpOn.onClick = [this]
+    {
+        // Presets without an arp have its level all the way down: bring it up so you hear what you switched on.
+        if (arpOn.getToggleState() && proc.apvts.getRawParameterValue ("out.lvl1")->load() < 0.02f) proc.setParam ("out.lvl1", 0.5f);
+    };
+}
+
+void QuickPanel::resized()
+{
+    arpOn.setBounds (cell (0).withHeight (72).withSizeKeepingCentre (52, 44));
+    for (int i = 0; i < numKnobs; ++i) knobs[i].setBounds (cell (i + 1).withHeight (72).withSizeKeepingCentre (70, 70));
+}
+
+void QuickPanel::refresh()
+{
+    for (int i = 0; i < numKnobs; ++i)
+    {
+        syncModRing (knobs[i], proc);
+        const juce::String t = knobs[i].getTextFromValue (knobs[i].getValue());
+        if (t != shown[i]) { shown[i] = t; repaint (cell (i + 1).withTrimmedTop (72)); }
+    }
+}
+
+void QuickPanel::paint (juce::Graphics& g)
+{
+    using namespace dwui;
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff101010), 0.0f, 0.0f, juce::Colour (0xff040404), 0.0f, r.getBottom(), false));
+    g.fillRect (r);
+    g.setColour (rule);
+    g.drawRect (r, 1.0f);
+    g.setColour (fg);
+    g.setFont (dwui::font (15.0f));
+    g.drawText ("Quick", 10, 6, 60, 18, juce::Justification::left);
+    g.setColour (fg3);
+    g.setFont (dwui::font (11.0f));
+    g.drawText ("the main knobs. Drag up or down, double-click to reset, right-click to make one move by itself", 60, 7, getWidth() - 70, 18, juce::Justification::left);
+    for (int i = 0; i <= numKnobs; ++i)
+    {
+        const auto c = cell (i);
+        g.setColour (juce::Colour (0xd8ffffff));
+        g.setFont (dwui::font (12.0f).withExtraKerningFactor (0.03f));
+        g.drawFittedText (i == 0 ? juce::String ("ARP") : names[i - 1], c.getX(), c.getY() + 76, c.getWidth(), 16, juce::Justification::centred, 1, 0.8f);
+        g.setColour (acid);
+        g.setFont (dwui::font (12.5f));
+        if (i > 0) g.drawFittedText (shown[i - 1], c.getX(), c.getY() + 95, c.getWidth(), 18, juce::Justification::centred, 1, 0.7f);
     }
 }
 
@@ -1931,7 +2527,7 @@ PerformPanel::PerformPanel (DriftwerkProcessor& p, MainView& v) : proc (p), view
     {
         tabButtons[t].setButtonText (tabNames[t]);
         tabButtons[t].getProperties().set ("small", true);
-        tabButtons[t].setBounds (6 + t * 63, 6, 60, 22);
+        tabButtons[t].setBounds (5 + t * 63, 4, 61, 29);
         tabButtons[t].onClick = [this, t] { setTab (t); };
         addAndMakeVisible (tabButtons[t]);
     }
@@ -2007,12 +2603,7 @@ PerformPanel::PerformPanel (DriftwerkProcessor& p, MainView& v) : proc (p), view
     }
     // ---- CHORDS tab: the sound along the top, the HITS pattern (style STEPS) below
     {
-        chordsOnButton.setBounds (16, 46, 100, 24);
-        chordsOnButton.setClickingTogglesState (true);
-        chordsOnButton.getProperties().set ("accent", true);
-        addAndMakeVisible (chordsOnButton);
-        bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "chd.on", chordsOnButton));
-        tabbed.push_back ({ &chordsOnButton, Chords });
+        onOff (chordsOnButton, "chd.on", Chords, { 16, 46, 100, 24 });
         combo ("chd.mode", "STYLE", Chords, 16, 92, 100);
         const std::pair<const char*, const char*> k[] { { "chd.level", "LEVEL" }, { "chd.voices", "VOICES" }, { "chd.oct", "OCTAVE" },
             { "chd.wave", "COLOUR" }, { "chd.tone", "TONE" }, { "chd.attack", "ATTACK" }, { "chd.release", "RELEASE" }, { "chd.width", "WIDTH" } };
@@ -2228,8 +2819,12 @@ void PerformPanel::onOff (juce::TextButton& b, const char* param, int tabId, juc
 {
     b.setBounds (r);
     b.setClickingTogglesState (true);
-    b.getProperties().set ("accent", true);
     addAndMakeVisible (b);
+    // It says which way it is now: "CHORDS: OFF", and lit when on.
+    const auto name = b.getButtonText();
+    b.onStateChange = [&b, name] { b.setButtonText (name + (b.getToggleState() ? ": ON" : ": OFF")); };
+    b.onStateChange();
+    b.setTooltip ("Switch " + name.toLowerCase() + " on or off");
     bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, param, b));
     tabbed.push_back ({ &b, tabId });
 }
@@ -2247,6 +2842,7 @@ void PerformPanel::knob (const char* param, const char* label, int tabId, int x,
     s->setMouseDragSensitivity (220);
     addAndMakeVisible (*s);
     sAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, param, *s));
+    makeReadable (*s, proc.apvts.getParameter (param));
     tabbed.push_back ({ s.get(), tabId });
     labs.push_back ({ { x - 6, y + 54, 106, 14 }, label, tabId });
     owned.push_back (std::move (s));
@@ -2268,6 +2864,7 @@ void PerformPanel::combo (const char* param, const char* label, int tabId, int x
 void PerformPanel::setTab (int t)
 {
     tab = t;
+    proc.uiTab = t;
     for (int i = 0; i < NumTabs; ++i) tabButtons[i].setToggleState (i == t, juce::dontSendNotification);
     for (auto& [c, ct] : tabbed) c->setVisible (shows (ct));
     repaint();
@@ -2277,11 +2874,12 @@ void PerformPanel::showLaneMenu (int lane)
 {
     const int kit = dw::Pulse::clampKit ((int) std::lround (proc.apvts.getRawParameterValue ("pulse.kit")->load()));
     juce::PopupMenu m;
+    m.setLookAndFeel (&getLookAndFeel());
     m.addItem (1, "Load a sound for " + juce::String (dw::Pulse::laneName (kit, lane)) + "...");
     if (proc.pulseLaneHasSample (lane))
         m.addItem (2, "Back to the kit's " + juce::String (dw::Pulse::laneName (kit, lane)).toLowerCase());
     juce::Component::SafePointer<PerformPanel> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&laneLoadButtons[lane]),
+    m.showMenuAsync (dwui::menuAt (laneLoadButtons[lane]),
                      [safe, lane] (int r)
                      {
                          if (safe == nullptr) return;
@@ -2533,7 +3131,7 @@ void PerformPanel::paint (juce::Graphics& g)
     if (tab == Organism) { paintOrganism (g); return; }      // the slime shows through
     g.setColour (juce::Colours::black.withAlpha (0.74f));
     g.fillRect (getLocalBounds());
-    g.setColour (juce::Colours::black.withAlpha (0.9f));           // keep the slime's own captions out of the way
+    g.setColour (juce::Colours::black);           // keep the slime's own captions out of the way
     g.fillRect (getLocalBounds().removeFromTop (38));
     g.fillRect (getLocalBounds().removeFromBottom (28));
     g.setColour (rule);
@@ -2558,7 +3156,7 @@ void PerformPanel::paint (juce::Graphics& g)
         sub = "BREAK cuts a drum loop into sixteenths and plays them on the beat. CHOP reorders them, STUTTER rolls, DUST makes it older.";
     if (tab == Pulse && pulsePage == 1)
         sub = "LOAD under a drum (or drop a file on it) to play your own kick, snare, hat... PITCH, DECAY and the rolls still apply.";
-    g.drawFittedText (sub, 14, getHeight() - 22, getWidth() - 28, 14, juce::Justification::left, 1, 0.8f);
+    g.drawFittedText (sub, 14, getHeight() - 22, getWidth() - (tab == Sequence ? 200 : 28), 14, juce::Justification::left, 1, 0.8f);
 
     g.setFont (dwui::font (10.0f).withExtraKerningFactor (0.08f));
     for (auto& l : labs)
@@ -2606,7 +3204,7 @@ void PerformPanel::paint (juce::Graphics& g)
         g.setColour (fg3);
         g.setFont (dwui::font (10.0f));
         g.drawText (held ? (proc.recordNotes.load() ? "recording: play your keyboard" : "held") : "free: the arp keeps changing it",
-                    gr.getRight() - 220, 8, 220, 20, juce::Justification::right);
+                    gr.getRight() - 170, getHeight() - 24, 170, 18, juce::Justification::right);
     }
     else if (tab == Chords)
         paintChords (g);
@@ -3068,7 +3666,7 @@ void PerformPanel::paintOrganism (juce::Graphics& g)
     const int style = (int) std::lround (pv ("slime.style"));
     const juce::String what = ! plays ? " a drum." : (style == 1 ? " a chord." : (style == 2 ? " an arpeggio on the clock." : (style == 3 ? " a note, a chord or an arpeggio." : " its note.")));
     g.drawFittedText (listening ? juce::String (ears) + " ears listening. When a vein reaches one, it plays" + what
-                                : juce::String ("SLIME PLAYS: veins reaching an ear play its note"),
+                                : juce::String ("SLIME ON: veins reaching an ear play its note"),
                       strip.getX() + 10, strip.getBottom() - 30, strip.getWidth() - 20, 26, juce::Justification::centredLeft, 2);
 }
 
@@ -3434,6 +4032,7 @@ void PerformPanel::showChordMenu (int k)
     const int colour = iv ("prog.colour"), drone = iv ("drn.chord");
 
     juce::PopupMenu m;
+    m.setLookAndFeel (&getLookAndFeel());
     m.addSectionHeader ("CHORD " + n);
     for (int d = 0; d < 7; ++d)
     {
@@ -3452,7 +4051,7 @@ void PerformPanel::showChordMenu (int k)
     m.addItem (400, "remove this chord", v.count > 2);
 
     juce::Component::SafePointer<PerformPanel> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chordBox (k))),
+    m.showMenuAsync (dwui::menuAt (*this).withTargetScreenArea (localAreaToGlobal (chordBox (k))),
                      [safe, k, count = v.count] (int result)
     {
         if (safe == nullptr || result <= 0) return;
@@ -3475,28 +4074,121 @@ void PerformPanel::showChordMenu (int k)
 }
 
 //==============================================================================
+static juce::Rectangle<int> screenAreaFor (const juce::Component& c)
+{
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    const auto* d = c.isShowing() ? displays.getDisplayForRect (c.getScreenBounds()) : displays.getPrimaryDisplay();
+    return d != nullptr ? d->userArea : juce::Rectangle<int> (1366, 768);
+}
+
 DriftwerkEditor::DriftwerkEditor (DriftwerkProcessor& p) : AudioProcessorEditor (&p), view (p)
 {
     addAndMakeVisible (view);
     view.onFullScreen = [this] { toggleFullScreen(); };
+    view.onWindowSize = [this] (int w, int h) { if (full) setFull (false); setWindowSize (w, h); };
+    // Any shape: every page fits itself into whatever space there is.
     setResizable (true, true);
-    setResizeLimits (MainView::designW / 3, MainView::designH / 3, MainView::designW * 2, MainView::designH * 2);
-    if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) MainView::designW / (double) MainView::designH);
+    setResizeLimits (MainView::minW, MainView::minH, 5000, 3000);
+    // The size you left it at, or a big one that fits the screen.
+    const auto st = MainView::settings();
+    setWindowSize (st->getIntValue ("width", 1400), st->getIntValue ("height", 860));
+}
 
-    // Open at a size that fits the screen (minus taskbar and the host's window title).
-    double fit = 0.8;
-    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+void DriftwerkEditor::setWindowSize (int w, int h)
+{
+    // Leave room for the taskbar and the window's title.
+    const auto area = screenAreaFor (*this).reduced (20, 0).withTrimmedBottom (90);
+    if (w <= 0 || h <= 0) { w = area.getWidth(); h = area.getHeight(); }
+    setSize (juce::jmax (MainView::minW, juce::jmin (w, area.getWidth())), juce::jmax (MainView::minH, juce::jmin (h, area.getHeight())));
+}
+
+void DriftwerkEditor::parentHierarchyChanged()
+{
+    AudioProcessorEditor::parentHierarchyChanged();
+    if (sawParent || getParentComponent() == nullptr) return;
+    sawParent = true;
+    juce::Component::SafePointer<DriftwerkEditor> safe (this);
+    juce::Timer::callAfterDelay (300, [safe] { if (safe != nullptr) safe->openedInWindow(); });
+}
+
+void DriftwerkEditor::openedInWindow()
+{
+    if (isStandalone())
     {
-        const auto area = d->userArea;
-        fit = juce::jmin ((area.getWidth() - 40) / (double) MainView::designW,
-                          (area.getHeight() - 110) / (double) MainView::designH, 1.0);
+        // The app's window had no maximise button, and its keys never got here (F11 did nothing).
+        if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+        {
+            const int width = getWidth(), height = getHeight();
+            w->setTitleBarButtonsRequired (juce::DocumentWindow::allButtons, false);
+            w->setTitleBarHeight (34);
+            w->resized();
+            setSize (width, height);        // the taller title bar takes its room from outside, not from us
+            w->addKeyListener (&appKeys);   // whatever has the focus in the window, its keys pass through here
+            appWindow = w;
+            titleButton = std::make_unique<TitleButton> (*this, *w);
+            view.setButtonInTitleBar (true);
+        }
     }
-    fit = juce::jmax (fit, 0.4);
-    setSize ((int) (MainView::designW * fit), (int) (MainView::designH * fit));
+    if (fullScreenOnDesktop && isShowing() && MainView::settings()->getBoolValue ("openFullScreen")) setFull (true);
+}
+
+DriftwerkEditor::TitleButton::TitleButton (DriftwerkEditor& e, juce::DocumentWindow& w) : juce::Button ("Full screen"), window (&w)
+{
+    setWantsKeyboardFocus (false);
+    onClick = [&e] { e.toggleFullScreen(); };
+    w.Component::addAndMakeVisible (this);   // beside the content, like the window's own buttons
+    w.addComponentListener (this);
+    place();
+}
+
+DriftwerkEditor::TitleButton::~TitleButton()
+{
+    if (window != nullptr) window->removeComponentListener (this);
+}
+
+void DriftwerkEditor::TitleButton::place()
+{
+    if (window == nullptr) return;
+    if (auto* m = window->getMinimiseButton())
+        setBounds (m->getX() - 138, m->getY() + 3, 130, m->getHeight() - 6);
+}
+
+void DriftwerkEditor::TitleButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (dwui::acid.withAlpha (down ? 0.4f : over ? 0.25f : 0.1f));
+    g.fillRect (r);
+    g.setColour (dwui::acid);
+    g.drawRect (r, 1.0f);
+    // Four corners, the usual sign for full screen.
+    const auto box = r.removeFromLeft (32.0f).withSizeKeepingCentre (13.0f, 13.0f);
+    juce::Path p;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float x = i % 2 == 0 ? box.getX() : box.getRight(), y = i < 2 ? box.getY() : box.getBottom();
+        const float dx = i % 2 == 0 ? 4.5f : -4.5f, dy = i < 2 ? 4.5f : -4.5f;
+        p.startNewSubPath (x + dx, y); p.lineTo (x, y); p.lineTo (x, y + dy);
+    }
+    g.strokePath (p, juce::PathStrokeType (1.6f));
+    g.setFont (dwui::font (13.0f));
+    g.drawText ("FULL SCREEN", r.withTrimmedRight (6.0f), juce::Justification::centredLeft, false);
 }
 
 DriftwerkEditor::~DriftwerkEditor()
 {
+    titleButton = nullptr;
+    if (appWindow != nullptr) appWindow->removeKeyListener (&appKeys);
+    {
+        // Remember the size, unless the app's window is maximised (that size isn't one you chose).
+        const auto* w = findParentComponentOfClass<juce::ResizableWindow>();
+        if (sawParent && (w == nullptr || ! w->isFullScreen()))
+        {
+            auto st = MainView::settings();
+            st->setValue ("width", getWidth());
+            st->setValue ("height", getHeight());
+            st->saveIfNeeded();
+        }
+    }
     if (fsWindow != nullptr) fsWindow->removeChildComponent (&view);
     fsWindow = nullptr;
     if (full && juce::Desktop::getInstance().getKioskModeComponent() != nullptr)
@@ -3577,18 +4269,7 @@ void DriftwerkEditor::mouseDown (const juce::MouseEvent&)
 bool DriftwerkEditor::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::F11Key || (full && k == juce::KeyPress::escapeKey)) { toggleFullScreen(); return true; }
-    return false;
-}
-
-void DriftwerkEditor::fitInto (juce::Component& c, juce::Rectangle<int> area)
-{
-    // Fit the whole rack inside the area whatever its shape, centred.
-    const float scale = juce::jmin ((float) area.getWidth() / (float) MainView::designW,
-                                    (float) area.getHeight() / (float) MainView::designH);
-    const float ox = (float) area.getX() + ((float) area.getWidth()  - MainView::designW * scale) * 0.5f;
-    const float oy = (float) area.getY() + ((float) area.getHeight() - MainView::designH * scale) * 0.5f;
-    c.setTransform (juce::AffineTransform::scale (scale).translated (ox, oy));
-    c.setBounds (0, 0, MainView::designW, MainView::designH);
+    return view.handleKey (k);
 }
 
 FullScreenWindow::FullScreenWindow (DriftwerkEditor& e) : editor (e)
@@ -3615,18 +4296,18 @@ void FullScreenWindow::timerCallback()
 
 void FullScreenWindow::resized()
 {
-    if (getNumChildComponents() > 0) DriftwerkEditor::fitInto (*getChildComponent (0), getLocalBounds());
+    if (getNumChildComponents() > 0) getChildComponent (0)->setBounds (getLocalBounds());
 }
 
 bool FullScreenWindow::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::F11Key || k == juce::KeyPress::escapeKey) { editor.toggleFullScreen(); return true; }
-    return false;
+    return editor.view.handleKey (k);
 }
 
 void FullScreenWindow::userTriedToCloseWindow() { editor.toggleFullScreen(); }
 
 void DriftwerkEditor::resized()
 {
-    if (view.getParentComponent() == this) fitInto (view, getLocalBounds());
+    if (view.getParentComponent() == this) view.setBounds (getLocalBounds());
 }

@@ -11,10 +11,12 @@ class MainView;
 namespace dwui
 {
 const juce::Colour bg (0xff000000), panel (0xff070707), fg (0xffffffff),
-                   fg2 (0x9effffff), fg3 (0x61ffffff), rule (0x29ffffff),
+                   fg2 (0xc8ffffff), fg3 (0x90ffffff), rule (0x33ffffff),
                    acid (0xfff0f870), acidDim (0x8cf0f870);
 juce::Font font (float size, bool bold = false);
 juce::Font mono (float size);
+// Menus open at a readable size however big or small the page they come from is drawn.
+juce::PopupMenu::Options menuAt (juce::Component& target);
 }
 
 class SlimeLookAndFeel : public juce::LookAndFeel_V4
@@ -35,6 +37,7 @@ public:
     juce::Font getSliderPopupFont (juce::Slider&) override;
     void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
     juce::Font getPopupMenuFont() override;
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox&, juce::Label&) override;
 };
 
 //==============================================================================
@@ -56,7 +59,7 @@ public:
 void syncModRing (ModSlider& s, DriftwerkProcessor& proc);   // updates the ring that shows a knob's modulation
 
 //==============================================================================
-class JackComponent : public juce::Component
+class JackComponent : public juce::Component, public juce::TooltipClient
 {
 public:
     JackComponent (MainView& v, bool output, int index) : view (v), isOutput (output), idx (index) {}
@@ -66,12 +69,13 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+    juce::String getTooltip() override;
 
     MainView& view;
     const bool isOutput;
     const int idx;
     float led = 0.0f;
-    bool hover = false;
+    bool hover = false, dragging = false;   // a click opens the "connect to" menu, a drag pulls a cable
 };
 
 class CableLayer : public juce::Component
@@ -165,16 +169,44 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();                                    // called by the UI timer
-    static constexpr int rowH = 22, nameW = 64, meterX = 70;
+    void mouseUp (const juce::MouseEvent&) override;       // click a name to open that sound's controls
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hoverRow = -1; repaint(); }
+    int rowY (int k) const { return k * getHeight() / DriftwerkProcessor::numLayers; }
+    bool isOn (int k) const;                               // switched on, and not muted
+    void setOn (int k, bool on);
+    static constexpr int nameW = 66, meterX = 74, buttonW = 44;
+    int hoverRow = -1;
+    std::function<void (int)> onOpenLayer;
     DriftwerkProcessor& proc;
     ModSlider levels[DriftwerkProcessor::numLayers];
     std::function<void (ModSlider&)> onModMenu;            // right-click a fader: LFO, drift or hand, like a knob
-    juce::TextButton mutes[DriftwerkProcessor::numLayers];
+    juce::TextButton onButtons[DriftwerkProcessor::numLayers];
     float glow[DriftwerkProcessor::numLayers] {};
-    bool shownMuted[DriftwerkProcessor::numLayers] {};
+    bool shownOn[DriftwerkProcessor::numLayers] {};
     // after the controls they watch, so they go first
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sAtt;
-    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> bAtt;
+};
+
+//==============================================================================
+// QUICK: the few knobs you reach for most, big, with their values written under them (PLAY page).
+class QuickPanel : public juce::Component
+{
+public:
+    explicit QuickPanel (DriftwerkProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void refresh();                                    // called by the UI timer
+    std::function<void (ModSlider&)> onModMenu;
+    static constexpr int numKnobs = 8;
+    DriftwerkProcessor& proc;
+    juce::ToggleButton arpOn;
+    ModSlider knobs[numKnobs];
+    juce::RangedAudioParameter* params[numKnobs] {};
+    juce::String names[numKnobs], shown[numKnobs];
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpAtt;
+    juce::Rectangle<int> cell (int i) const { return { 8 + i * (getWidth() - 16) / (numKnobs + 1), 34, (getWidth() - 16) / (numKnobs + 1), getHeight() - 40 }; }
 };
 
 //==============================================================================
@@ -264,13 +296,13 @@ private:
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> cAtt;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> bAtt;
     juce::TextButton tabButtons[NumTabs];
-    juce::TextButton chordsOnButton { "CHORDS ON" }, hitsNewButton { "NEW" };
+    juce::TextButton chordsOnButton { "CHORDS" }, hitsNewButton { "NEW" };
     juce::TextButton pulsePatternButton { "PATTERN" }, pulseSoundButton { "SOUND" }, pulseBreakButton { "BREAK" };
     int pulsePage = 0;                                  // PULSE: 0 the pattern, 1 the sound of each drum, 2 the break
     static constexpr int PulsePatternPage = 100, PulseSoundPage = 101, PulseBreakPage = 102;   // pseudo tabs for the PULSE pages
     // PULSE SOUND: your own sound for each drum. BREAK: a sliced drum loop.
     juce::TextButton laneLoadButtons[dw::Pulse::Lanes];
-    juce::TextButton breakOnButton { "BREAK ON" }, breakLoadButton { "LOAD BREAK" }, breakFitButton { "FOLLOW TEMPO" },
+    juce::TextButton breakOnButton { "BREAK" }, breakLoadButton { "LOAD BREAK" }, breakFitButton { "FOLLOW TEMPO" },
                      breakDrumsButton { "DRUMS TOO" };
     std::unique_ptr<juce::FileChooser> sampleChooser;
     juce::Rectangle<int> breakBox() const { return { 132, 122, 556, 54 }; }
@@ -279,9 +311,9 @@ private:
     void chooseLaneSample (int lane);
     void chooseBreak();
     bool shows (int ct) const { return ct == tab || (tab == Pulse && ct == PulsePatternPage + pulsePage); }
-    juce::TextButton loopsOnButton { "LOOPS ON" }, shuffleButton { "SHUFFLE" }, pulseOnButton { "PULSE ON" }, pulseNewButton { "NEW" },
-                     texOnButton { "TEXTURE ON" }, memOnButton { "MEMORY ON" }, forgetButton { "FORGET" }, slimeOnButton { "SLIME PLAYS" },
-                     wordsOnButton { "WORDS ON" }, wordsLoadButton { "LOAD WORDS" }, wordsBeatButton { "ON THE BEAT" };
+    juce::TextButton loopsOnButton { "LOOPS" }, shuffleButton { "SHUFFLE" }, pulseOnButton { "PULSE" }, pulseNewButton { "NEW" },
+                     texOnButton { "TEXTURE" }, memOnButton { "MEMORY" }, forgetButton { "FORGET" }, slimeOnButton { "SLIME" },
+                     wordsOnButton { "WORDS" }, wordsLoadButton { "LOAD WORDS" }, wordsBeatButton { "ON THE BEAT" };
     std::unique_ptr<juce::FileChooser> wordsChooser;
     juce::Rectangle<int> wordsBox() const { return { 140, 42, 548, 106 }; }
     void paintWords (juce::Graphics&);
@@ -342,14 +374,26 @@ private:
 };
 
 //==============================================================================
-// The whole instrument, laid out at a fixed design size; the editor scales it.
+// The whole instrument. A toolbar and a row of pages sit along the top at their real size, so
+// they never shrink with the window (on a big screen they grow). Below them, each page shows a few modules as big as they
+// fit; WHOLE RACK shows everything at once, with every cable.
 class MainView : public juce::Component, private juce::Timer, public juce::FileDragAndDropTarget
 {
 public:
     explicit MainView (DriftwerkProcessor&);
     ~MainView() override;
 
-    static constexpr int designW = 1770, designH = 1104;   // 16:10, so full screen fills a 1920x1200 screen
+    enum Page { PagePlay, PageNotes, PageFilters, PagePads, PageBass, PageEffects, PageHand, PageRack, NumPages };
+    static constexpr int barH = 54, tabsH = 44, headerH = barH + tabsH;   // the toolbar and the page tabs, before barScale
+    static constexpr int rackW = 1770, rackH = 1044;
+    static constexpr int minW = 860, minH = 540;
+    void setPage (int p);
+    int getPage() const { return page; }
+    void openLayer (int layer);                            // the page (and tab) with that sound's controls
+    bool handleKey (const juce::KeyPress& k);              // 1 to 8 switch pages
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -364,7 +408,11 @@ public:
     void dragTo (juce::Point<float> pos);
     void endDrag (juce::Point<float> pos);
     void clearJack (JackComponent& j);
-    juce::Point<float> jackCentre (bool output, int idx) const;
+    juce::Point<float> jackCentre (bool output, int idx) const;     // where a jack is on this page
+    bool jackOnPage (bool output, int idx) const;
+    juce::Point<float> toPage (const juce::MouseEvent& e) const { return e.getEventRelativeTo (cables.get()).position; }
+    void showJackMenu (JackComponent& j);                  // click a jack: connect it to anything, even on another page
+    juce::String jackName (bool output, int idx) const;
     juce::Colour cableColour (int out, int in) const;
 
     void refreshNow() { timerCallback(); } // used by the offline render tool
@@ -372,7 +420,10 @@ public:
     void showPerformTab (int t);
     void showMorph (bool open);                            // also used by the offline render tool
     void setFullScreenLabel (bool isFull);
+    void setButtonInTitleBar (bool b);             // the app's window has FULL SCREEN beside minimise and close
     std::function<void()> onFullScreen;                    // set by the editor
+    std::function<void (int, int)> onWindowSize;           // MORE > window size (0, 0 = as big as the screen allows)
+    static std::unique_ptr<juce::PropertiesFile> settings();   // window size and the like, shared by every Timewind here
     void advanceSlime (int steps) { for (int i = 0; i < steps / 2; ++i) proc.organism.tick(); }   // offline renders
 
     DriftwerkProcessor& proc;
@@ -396,14 +447,42 @@ private:
         bool compactJacks = false;
     };
     // rows 0, 1, 2; 3 is a tall module standing in rows 0 and 1 (the right-hand column)
-    static int rowTop (int row) { return row == 0 || row == 3 ? 60 : (row == 1 ? 372 : 740); }
-    static int rowHeight (int row) { return row == 0 ? 304 : (row == 3 ? 672 : 360); }
+    // 4 is the lower half of the bass, which can stand beside the upper half on its own page
+    static constexpr int bassTopH = 336;
+    static int rowTop (int row) { return row == 0 || row == 3 ? 60 : (row == 4 ? 60 + bassTopH : (row == 1 ? 372 : 740)); }
+    static int rowHeight (int row) { return row == 0 ? 304 : (row == 3 ? bassTopH : (row == 4 ? 672 - bassTopH : 360)); }
+
+    // Every module (and the performance panel, and QUICK) is a unit: its place in the whole rack,
+    // and how far it moves from there on the page showing now. The page is then scaled to fit.
+    struct Unit { juce::Rectangle<int> home; bool visible = true; juce::Point<int> offset; };
+    std::vector<Unit> units;
+    int performUnit = 0, quickUnit = 0, layersUnit = 0, arpUnit = 0, dreamUnit = 0, handPlayUnit = 0;
+    std::vector<std::pair<juce::Component*, int>> placed;  // a control and the unit it belongs to
+    std::array<int, dw::NumOuts> outUnit {};
+    std::array<int, dw::NumIns> inUnit {};
+    juce::AffineTransform pageFit;
+    int page = PagePlay;
+    struct Placement { int unit, x, y, h = 0; };           // h: a different height on this page (LAYERS)
+    struct PageDef { int w = 0, h = 0; std::vector<Placement> mods; };
+    PageDef pageDef (int p) const;
+    int unitOf (int module) const;
+    int pageOfUnit (int unit) const;                       // the page that shows it big
+    int unitHeaderAt (juce::Point<float> pos) const;       // WHOLE RACK: the module whose name is under the mouse
+    void layoutPage();
+    void paintModule (juce::Graphics&, int unit);
+    void place (juce::Component& c, int unit) { addAndMakeVisible (c); placed.push_back ({ &c, unit }); }
+    void repaintUnit (int unit, juce::Rectangle<int> homeArea);
+    void layoutToolbar();
+    bool showsFull = false, buttonInTitleBar = false;
+    float barScale = 1.0f;                                 // 1 or more: the toolbar only ever grows
+    int headerPixels() const { return juce::roundToInt ((float) headerH * barScale); }
+    void showMoreMenu();
+    void stepPreset (int dir);
 
     std::vector<ModuleSpec> specs;
-    std::vector<juce::Rectangle<int>> moduleRects;
-    struct TextLabel { juce::Rectangle<int> r; juce::String text; bool jack; };
+    struct TextLabel { juce::Rectangle<int> r; juce::String text; bool jack; int unit; };
     std::vector<TextLabel> labels;
-    std::vector<juce::Rectangle<int>> outputPlates;
+    std::vector<std::pair<juce::Rectangle<int>, int>> outputPlates;
 
     SlimeLookAndFeel lnf;
     std::vector<std::unique_ptr<ModSlider>> sliders;
@@ -423,14 +502,22 @@ private:
     std::unique_ptr<PerformPanel> perform;
     std::unique_ptr<BassView> bassView;
     std::unique_ptr<LayersPanel> layers;
+    std::unique_ptr<QuickPanel> quick;
     std::unique_ptr<MorphPanel> morph;
+    juce::TextButton pageButtons[NumPages];
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, moreButton { "MORE" };
+    juce::Rectangle<int> titleArea, hintArea;
+    std::unique_ptr<juce::TooltipWindow> tips;
     std::vector<std::unique_ptr<MiniTrace>> traces;
     juce::TextButton morphButton { "MORPH" };
     juce::TextButton undoButton { "UNDO" };
     juce::Rectangle<int> morphBar;                         // under MORPH: where the A-B fader is now
     float shownMorphPos = -1.0f;
     friend class PerformPanel;
-    juce::TextButton recordButton { "REC" }, filesButton { "RECORDINGS" }, screenButton { "FULL SCREEN" };
+    juce::TextButton stopButton { "STOP" };                 // the app only: a host has its own
+    bool spaceHeld = false;
+    void toggleStopped();
+    juce::TextButton recordButton { "REC" }, screenButton { "FULL SCREEN" };
     juce::TextButton fullButton { "CAMERA" };
     void openFullCamera (bool open);
     juce::Rectangle<int> arpLedArea, slimeRect, playRect;
@@ -442,8 +529,7 @@ private:
     void rebuildPresetMenu();
     void showPresetSaveMenu();
     void askPresetName (const juce::String& suggestion);
-    juce::TextButton sceneButton { "NEW SCENE" }, randomButton { "RANDOM PATCH" }, clearButton { "PULL ALL" },
-                     dimButton { "DIM CABLES" }, loadButton { "LOAD SOUND" }, keyButton { "IN KEY" };
+    juce::TextButton sceneButton { "NEW SCENE" }, newSceneButton { "NEW SCENE" }, loadButton { "LOAD SOUND" }, keyButton { "IN KEY" };
     juce::ComboBox soundBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> soundAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyAtt;
@@ -500,11 +586,33 @@ public:
     void toggleFullScreen();                       // switches on the next message loop turn
     void setFull (bool on);                        // switches now
     bool isFull() const { return full; }
-    static void fitInto (juce::Component& c, juce::Rectangle<int> area);
+    void parentHierarchyChanged() override;
+    void setWindowSize (int w, int h);             // 0, 0: as big as the screen allows
     static inline bool fullScreenOnDesktop = true;   // the offline test tool turns this off (no desktop there)
     MainView view;
 
 private:
-    bool full = false;
+    bool full = false, sawParent = false;
+    bool isStandalone() const { return processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone; }
+    void openedInWindow();                         // once, when the window is up
+    struct AppKeys : public juce::KeyListener
+    {
+        explicit AppKeys (DriftwerkEditor& e) : editor (e) {}
+        bool keyPressed (const juce::KeyPress& k, juce::Component*) override { return editor.keyPressed (k); }
+        DriftwerkEditor& editor;
+    };
+    AppKeys appKeys { *this };                     // F11 and the page keys in the standalone app
+    // FULL SCREEN in the app window's own title bar, left of minimise, maximise and close.
+    struct TitleButton : public juce::Button, private juce::ComponentListener
+    {
+        TitleButton (DriftwerkEditor& e, juce::DocumentWindow& w);
+        ~TitleButton() override;
+        void place();
+        void paintButton (juce::Graphics& g, bool over, bool down) override;
+        void componentMovedOrResized (juce::Component&, bool, bool wasResized) override { if (wasResized) place(); }
+        juce::Component::SafePointer<juce::DocumentWindow> window;
+    };
+    std::unique_ptr<TitleButton> titleButton;
+    juce::Component::SafePointer<juce::Component> appWindow;
     std::unique_ptr<FullScreenWindow> fsWindow;    // after view: goes first
 };
