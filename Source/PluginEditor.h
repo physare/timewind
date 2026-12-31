@@ -420,6 +420,7 @@ public:
     void showPerformTab (int t);
     void showMorph (bool open);                            // also used by the offline render tool
     void setFullScreenLabel (bool isFull);
+    void setButtonInTitleBar (bool b);             // the app's window has FULL SCREEN beside minimise and close
     std::function<void()> onFullScreen;                    // set by the editor
     std::function<void (int, int)> onWindowSize;           // MORE > window size (0, 0 = as big as the screen allows)
     static std::unique_ptr<juce::PropertiesFile> settings();   // window size and the like, shared by every Timewind here
@@ -472,6 +473,7 @@ private:
     void place (juce::Component& c, int unit) { addAndMakeVisible (c); placed.push_back ({ &c, unit }); }
     void repaintUnit (int unit, juce::Rectangle<int> homeArea);
     void layoutToolbar();
+    bool showsFull = false, buttonInTitleBar = false;
     float barScale = 1.0f;                                 // 1 or more: the toolbar only ever grows
     int headerPixels() const { return juce::roundToInt ((float) headerH * barScale); }
     void showMoreMenu();
@@ -597,6 +599,17 @@ private:
         DriftwerkEditor& editor;
     };
     AppKeys appKeys { *this };                     // F11 and the page keys in the standalone app
+    // FULL SCREEN in the app window's own title bar, left of minimise, maximise and close.
+    struct TitleButton : public juce::Button, private juce::ComponentListener
+    {
+        TitleButton (DriftwerkEditor& e, juce::DocumentWindow& w);
+        ~TitleButton() override;
+        void place();
+        void paintButton (juce::Graphics& g, bool over, bool down) override;
+        void componentMovedOrResized (juce::Component&, bool, bool wasResized) override { if (wasResized) place(); }
+        juce::Component::SafePointer<juce::DocumentWindow> window;
+    };
+    std::unique_ptr<TitleButton> titleButton;
     juce::Component::SafePointer<juce::Component> appWindow;
     std::unique_ptr<FullScreenWindow> fsWindow;    // after view: goes first
 };

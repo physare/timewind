@@ -1544,7 +1544,20 @@ void MainView::showPerformTab (int t)
     if (t >= 100) { perform->setTab (t / 100); perform->setPulsePage (t % 100); }   // 601: the PULSE tab's SOUND page
     else perform->setTab (t);
 }
-void MainView::setFullScreenLabel (bool isFull) { screenButton.setButtonText (isFull ? "EXIT FULL SCREEN" : "FULL SCREEN"); }
+void MainView::setFullScreenLabel (bool isFull)
+{
+    showsFull = isFull;
+    screenButton.setButtonText (isFull ? "EXIT FULL SCREEN" : "FULL SCREEN");
+    layoutToolbar();
+    repaint();
+}
+
+void MainView::setButtonInTitleBar (bool b)
+{
+    buttonInTitleBar = b;
+    layoutToolbar();
+    repaint();
+}
 
 void MainView::openFullCamera (bool open)
 {
@@ -1578,7 +1591,9 @@ void MainView::layoutToolbar()
 
     const int w = (int) ((float) getWidth() / barScale), h = 36, y = (barH - h) / 2, gap = 6;
     // What doesn't fit in a narrow window goes, least used first; it's all in MORE too.
-    int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 150 + 9 * gap + 24;
+    // One FULL SCREEN is enough: the app's window has it in the title bar, which full screen covers.
+    const bool showScreen = showsFull || ! buttonInTitleBar;
+    int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 8 * gap + 24 + (showScreen ? 150 + gap : 0);
     auto fits = [&] (int extra) { const bool ok = need + extra + gap <= w; if (ok) need += extra + gap; return ok; };
     const bool showTitle = fits (124), showCamera = fits (84), showMorphButton = fits (78);
 
@@ -1594,7 +1609,8 @@ void MainView::layoutToolbar()
     left (undoButton, 66);
     int r = w - 12;
     auto right = [&] (juce::Component& c, int cw) { c.setBounds (r - cw, y, cw, h); r -= cw + gap; };
-    right (screenButton, 150);
+    if (showScreen) right (screenButton, 150);
+    screenButton.setVisible (showScreen);
     right (moreButton, 72);
     if (showMorphButton) right (morphButton, 78);
     if (showCamera) right (fullButton, 84);
@@ -4085,13 +4101,58 @@ void DriftwerkEditor::openedInWindow()
             setSize (width, height);        // the taller title bar takes its room from outside, not from us
             w->addKeyListener (&appKeys);   // whatever has the focus in the window, its keys pass through here
             appWindow = w;
+            titleButton = std::make_unique<TitleButton> (*this, *w);
+            view.setButtonInTitleBar (true);
         }
     }
     if (fullScreenOnDesktop && isShowing() && MainView::settings()->getBoolValue ("openFullScreen")) setFull (true);
 }
 
+DriftwerkEditor::TitleButton::TitleButton (DriftwerkEditor& e, juce::DocumentWindow& w) : juce::Button ("Full screen"), window (&w)
+{
+    setWantsKeyboardFocus (false);
+    onClick = [&e] { e.toggleFullScreen(); };
+    w.Component::addAndMakeVisible (this);   // beside the content, like the window's own buttons
+    w.addComponentListener (this);
+    place();
+}
+
+DriftwerkEditor::TitleButton::~TitleButton()
+{
+    if (window != nullptr) window->removeComponentListener (this);
+}
+
+void DriftwerkEditor::TitleButton::place()
+{
+    if (window == nullptr) return;
+    if (auto* m = window->getMinimiseButton())
+        setBounds (m->getX() - 138, m->getY() + 3, 130, m->getHeight() - 6);
+}
+
+void DriftwerkEditor::TitleButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (dwui::acid.withAlpha (down ? 0.4f : over ? 0.25f : 0.1f));
+    g.fillRect (r);
+    g.setColour (dwui::acid);
+    g.drawRect (r, 1.0f);
+    // Four corners, the usual sign for full screen.
+    const auto box = r.removeFromLeft (32.0f).withSizeKeepingCentre (13.0f, 13.0f);
+    juce::Path p;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float x = i % 2 == 0 ? box.getX() : box.getRight(), y = i < 2 ? box.getY() : box.getBottom();
+        const float dx = i % 2 == 0 ? 4.5f : -4.5f, dy = i < 2 ? 4.5f : -4.5f;
+        p.startNewSubPath (x + dx, y); p.lineTo (x, y); p.lineTo (x, y + dy);
+    }
+    g.strokePath (p, juce::PathStrokeType (1.6f));
+    g.setFont (dwui::font (13.0f));
+    g.drawText ("FULL SCREEN", r.withTrimmedRight (6.0f), juce::Justification::centredLeft, false);
+}
+
 DriftwerkEditor::~DriftwerkEditor()
 {
+    titleButton = nullptr;
     if (appWindow != nullptr) appWindow->removeKeyListener (&appKeys);
     {
         // Remember the size, unless the app's window is maximised (that size isn't one you chose).
