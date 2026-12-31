@@ -195,6 +195,19 @@ plugins that are in use, so new builds land the next time Ableton is closed. Log
 It also puts a **Timewind** shortcut for the standalone app on your Desktop and in the Start menu (once; if you delete
 them they stay deleted).
 
+## Update available
+
+Timewind looks for a newer build when it opens, and every few hours while it stays open. When there is one,
+an **UPDATE** button appears in the toolbar (and **MORE > Get Timewind ...**). Click it for **Download it**
+(opens the Timewind page), **Remind me tomorrow** or **Skip this version**. Nothing installs by itself, so
+nothing changes in the middle of a project: to install, close Ableton, unzip, and copy `Timewind.vst3` over the
+old one. **MORE > Tell me when there's a new version** turns the check off.
+
+It reads `latest.json` from the `latest` release (the version from `CMakeLists.txt`, the commit and a one-line
+note) and compares it with the commit the running copy was built from. Copies built on your own computer
+(not by GitHub Actions) never ask, and neither does a PC with the automatic updater above, which installs new
+builds by itself. People who downloaded Timewind before this check existed need to download it once more.
+
 ## Installing in Ableton manually (Windows)
 
 1. Copy `Timewind.vst3` to `C:\Program Files\Common Files\VST3\`.

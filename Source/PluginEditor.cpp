@@ -1143,7 +1143,13 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     fullCam->onClose = [this] { openFullCamera (false); };
     addChildComponent (*fullCam);
 
-    for (auto* b : { &undoButton, &stopButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton })
+    updateButton.getProperties().set ("accent", true);
+    updateButton.onClick = [this] { showUpdateMenu(); };
+    addChildComponent (updateButton);
+    updates->setSettingsFile (DriftwerkProcessor::userPresetFolder().getSiblingFile ("update.settings"));
+    updates->checkSoon();
+
+    for (auto* b : { &undoButton, &stopButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton, &updateButton })
         b->getProperties().set ("toolbar", true);
     for (auto& b : pageButtons) b.getProperties().set ("toolbar", true);
     tips = std::make_unique<juce::TooltipWindow> (this, 700);
@@ -1599,7 +1605,7 @@ void MainView::layoutToolbar()
     // Never smaller than life, and bigger on a big screen.
     barScale = juce::jlimit (1.0f, 1.8f, juce::jmin ((float) getWidth() / 1280.0f, (float) getHeight() / 760.0f));
     const auto zoom = juce::AffineTransform::scale (barScale);
-    for (auto* b : { &prevButton, &nextButton, &presetSaveButton, &newSceneButton, &undoButton, &screenButton, &moreButton, &morphButton, &fullButton, &recordButton, &stopButton })
+    for (auto* b : { &prevButton, &nextButton, &presetSaveButton, &newSceneButton, &undoButton, &screenButton, &moreButton, &morphButton, &fullButton, &recordButton, &stopButton, &updateButton })
         b->setTransform (zoom);
     for (auto& b : pageButtons) b.setTransform (zoom);
     presetBox.setTransform (zoom);
@@ -1611,6 +1617,8 @@ void MainView::layoutToolbar()
     const bool showScreen = showsFull || ! buttonInTitleBar;
     int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 8 * gap + 24 + (showScreen ? 150 + gap : 0) + (showStop ? 72 + gap : 0);
     auto fits = [&] (int extra) { const bool ok = need + extra + gap <= w; if (ok) need += extra + gap; return ok; };
+    // UPDATE comes first when there is one (it's in MORE too, if even that doesn't fit).
+    const bool showUpdate = updates->available() && fits (92);
     const bool showTitle = fits (124), showCamera = fits (84), showMorphButton = fits (78);
 
     int x = 14;
@@ -1628,6 +1636,8 @@ void MainView::layoutToolbar()
     if (showScreen) right (screenButton, 150);
     screenButton.setVisible (showScreen);
     right (moreButton, 72);
+    if (showUpdate) right (updateButton, 92);
+    updateButton.setVisible (showUpdate);
     if (showMorphButton) right (morphButton, 78);
     if (showCamera) right (fullButton, 84);
     right (recordButton, 72);
@@ -1676,8 +1686,18 @@ void MainView::showMoreMenu()
     m.addSubMenu ("Size", size, onWindowSize != nullptr);
     m.addItem (7, "Full screen");
     m.addItem (8, "Always open in full screen", true, always);
+    tw::UpdateCheck::Info newer;
+    const bool canCheck = tw::UpdateCheck::isReleaseBuild() && ! tw::UpdateCheck::updatesItself();
+    const bool checking = updates->enabled();
+    if (canCheck)
+    {
+        m.addSeparator();
+        m.addSectionHeader ("UPDATES  (this is " TIMEWIND_VERSION ")");
+        if (updates->available (&newer)) m.addItem (10, "Get Timewind " + newer.version + "...");
+        m.addItem (9, "Tell me when there's a new version", true, checking);
+    }
     juce::Component::SafePointer<MainView> safe (this);
-    m.showMenuAsync (dwui::menuAt (moreButton).withStandardItemHeight (28), [safe, always] (int r)
+    m.showMenuAsync (dwui::menuAt (moreButton).withStandardItemHeight (28), [safe, always, checking] (int r)
     {
         if (safe == nullptr || r == 0) return;
         auto& v = *safe;
@@ -1694,11 +1714,49 @@ void MainView::showMoreMenu()
         else if (r == 6) { v.cablesDimmed = ! v.cablesDimmed; v.cables->repaint(); }
         else if (r == 7) { if (v.onFullScreen) v.onFullScreen(); }
         else if (r == 8) { auto st = settings(); st->setValue ("openFullScreen", ! always); st->saveIfNeeded(); }
+        else if (r == 9) v.updates->setEnabled (! checking);
+        else if (r == 10) v.showUpdateMenu();
         else if (v.onWindowSize)
         {
             const std::pair<int, int> sizes[] { { 960, 600 }, { 1280, 760 }, { 1600, 950 }, { 0, 0 } };
             v.onWindowSize (sizes[r - 20].first, sizes[r - 20].second);
         }
+    });
+}
+
+void MainView::refreshUpdateButton()
+{
+    tw::UpdateCheck::Info i;
+    const bool avail = updates->available (&i);
+    updateButton.setTooltip (avail ? "Timewind " + i.version + " is out (this is " TIMEWIND_VERSION "). Click to get it." : juce::String());
+    if (avail != updateKnown) { updateKnown = avail; layoutToolbar(); }
+}
+
+void MainView::openDownloadPage() { juce::URL (tw::UpdateCheck::pageUrl).launchInDefaultBrowser(); }
+
+void MainView::showUpdateMenu()
+{
+    tw::UpdateCheck::Info i;
+    if (! updates->available (&i)) { refreshUpdateButton(); return; }
+    juce::PopupMenu m;
+    m.setLookAndFeel (&lnf);
+    m.addSectionHeader ("TIMEWIND " + i.version + " IS OUT  (you have " TIMEWIND_VERSION ")");
+    if (i.notes.isNotEmpty()) m.addItem (100, "New: " + (i.notes.length() > 80 ? i.notes.substring (0, 78).trimEnd() + "..." : i.notes), false);
+    m.addSeparator();
+    m.addItem (1, "Download it  (opens the Timewind page)");
+    m.addItem (2, "Remind me tomorrow");
+    m.addItem (3, "Skip this version");
+    m.addSeparator();
+    m.addItem (101, "To install: close Ableton, unzip, and copy Timewind.vst3 over the old one", false);
+    juce::Component::SafePointer<MainView> safe (this);
+    auto& anchor = updateButton.isVisible() ? (juce::Component&) updateButton : (juce::Component&) moreButton;
+    m.showMenuAsync (dwui::menuAt (anchor).withStandardItemHeight (28), [safe] (int r)
+    {
+        if (safe == nullptr || r <= 0 || r >= 100) return;
+        if (r == 1) openDownloadPage();
+        else if (r == 2) safe->updates->remindLater();
+        else if (r == 3) safe->updates->skipThisOne();
+        safe->refreshUpdateButton();
     });
 }
 
@@ -2067,6 +2125,13 @@ void MainView::refreshPatch()
 void MainView::timerCallback()
 {
     perform->refresh();
+    if (updates->generation() != shownUpdateGen || ++updateTicks >= 150)
+    {
+        shownUpdateGen = updates->generation();
+        if (updateTicks >= 150) updates->checkSoon();   // a window left open for days still hears about new builds
+        updateTicks = 0;
+        refreshUpdateButton();
+    }
     if (const auto dn = dreamLabelText(); dn != shownDreamName) { shownDreamName = dn; repaintUnit (dreamUnit, dreamNameArea); }
     if (proc.isRecording())
     {

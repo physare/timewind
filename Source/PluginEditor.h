@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "SlimeSim.h"
+#include "Updates.h"
 
 class MainView;
 
@@ -547,6 +548,15 @@ private:
 
     juce::String lastPatch;
     int frameCounter = 0;
+
+    // UPDATE: shown in the toolbar when a newer Timewind is out (Source/Updates.h)
+    juce::SharedResourcePointer<tw::UpdateCheck> updates;
+    juce::TextButton updateButton { "UPDATE" };
+    int shownUpdateGen = -1, updateTicks = 0;
+    bool updateKnown = false;
+    void refreshUpdateButton();
+    void showUpdateMenu();
+    static void openDownloadPage();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

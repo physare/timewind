@@ -35,6 +35,12 @@ jobs:
           Copy-Item tools/windows/update-timewind.ps1 dist/
           Copy-Item tools/windows/install-timewind.ps1 dist/
           Set-Content -NoNewline -Path version.txt -Value "$env:GITHUB_SHA"
+          # What the "Update available" check inside Timewind reads (Source/Updates.h).
+          $ver = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Timewind VERSION ([0-9.]+)\)').Groups[1].Value
+          $notes = (git log -1 --pretty=%s)
+          if ($notes -like 'Merge pull request*') { $notes = (git log -1 --pretty=%b | Where-Object { $_.Trim() } | Select-Object -First 1) }
+          [ordered]@{ version = $ver; build = "$env:GITHUB_SHA"; notes = "$notes".Trim() } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM -Path latest.json
+          Get-Content latest.json
           Compress-Archive -Path dist/* -DestinationPath Timewind-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -49,4 +55,4 @@ jobs:
         run: |
           gh release delete latest --cleanup-tag --yes 2>$null
           $msg = (git log -1 --pretty=%s)
-          gh release create latest Timewind-Windows.zip version.txt --target $env:GITHUB_SHA --title "Latest build" --notes "Built from $env:GITHUB_SHA`n`n$msg" --prerelease
+          gh release create latest Timewind-Windows.zip version.txt latest.json --target $env:GITHUB_SHA --title "Latest build" --notes "Built from $env:GITHUB_SHA`n`n$msg" --prerelease
