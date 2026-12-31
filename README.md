@@ -198,8 +198,9 @@ them they stay deleted).
 ## Update available
 
 Timewind looks for a newer build when it opens, and every few hours while it stays open. When there is one,
-an **UPDATE** button appears in the toolbar (and **MORE > Get Timewind ...**). Click it for **Download it**
-(opens the Timewind page), **Remind me tomorrow** or **Skip this version**. Nothing installs by itself, so
+a banner glows slowly over the top of the page (and **MORE > Get Timewind ...** appears). **DOWNLOAD** opens
+the Timewind page, **LATER** or **X** hide it until tomorrow, and **SKIP THIS ONE** hides it until the next
+version. Nothing installs by itself, so
 nothing changes in the middle of a project: to install, close Ableton, unzip, and copy `Timewind.vst3` over the
 old one. **MORE > Tell me when there's a new version** turns the check off.
 

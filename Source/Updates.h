@@ -1,8 +1,8 @@
 #pragma once
 // Tells people when a newer Timewind is out. Every push to main publishes a "latest" GitHub release
 // with a small latest.json next to the zip; this reads it in the background (at most every few hours)
-// and the toolbar shows UPDATE when that build isn't the one running. Nothing installs by itself:
-// clicking UPDATE opens the download page.
+// and a banner over the page says so when that build isn't the one running. Nothing installs by itself:
+// DOWNLOAD opens the download page.
 //
 // Quiet when:
 //  * this is a build made on someone's own computer (TIMEWIND_BUILD is "dev"),
