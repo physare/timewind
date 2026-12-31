@@ -731,7 +731,7 @@ FullCameraView::FullCameraView (DriftwerkProcessor& p, SlimeView& s) : proc (p),
         labs.push_back ({ {}, k.label });
     }
     closeButton.onClick = [this] { if (onClose) onClose(); };
-    sceneButton.onClick = [this] { proc.rollScene(); };
+    sceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); };
     addAndMakeVisible (closeButton);
     addAndMakeVisible (sceneButton);
 }
@@ -1027,7 +1027,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
 
     playRect = { 1276, t0, 224, rowHeight (0) };
     sceneButton.setBounds (playRect.getX() + 16, t0 + 124, 192, 34);
-    sceneButton.onClick = [this] { proc.rollScene(); refreshPatch(); };
+    sceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); refreshPatch(); };
     place (sceneButton, handPlayUnit);
     scope = std::make_unique<ScopeComponent> (proc);
     scope->setBounds (playRect.getX() + 12, t0 + 170, 200, 70);
@@ -1087,7 +1087,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     prevButton.onClick = [this] { stepPreset (-1); };
     nextButton.onClick = [this] { stepPreset (1); };
     newSceneButton.setTooltip ("Roll a new scene: key, chords, rates, sounds and cables, all at once");
-    newSceneButton.onClick = [this] { proc.rollScene(); refreshPatch(); };
+    newSceneButton.onClick = [this] { proc.stopped.store (false); proc.rollScene(); refreshPatch(); };
     moreButton.setTooltip ("Morph, camera, recordings, cables and the window size");
     moreButton.onClick = [this] { showMoreMenu(); };
     for (auto* b : { &prevButton, &nextButton, &newSceneButton, &moreButton }) addAndMakeVisible (*b);
@@ -1098,7 +1098,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     for (int i = 0; i < NumPages; ++i)
     {
         pageButtons[i].setButtonText (pageNames[i]);
-        pageButtons[i].setTooltip (juce::String (pageTips[i]) + " (key " + juce::String (i + 1) + " in full screen)");
+        pageButtons[i].setTooltip (juce::String (pageTips[i]) + " (key " + juce::String (i + 1) + (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone ? ")" : " in full screen)"));
         pageButtons[i].onClick = [this, i] { setPage (i); };
         addAndMakeVisible (pageButtons[i]);
     }
@@ -1106,6 +1106,9 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     cables = std::make_unique<CableLayer> (*this);
     addAndMakeVisible (*cables);
 
+    stopButton.onClick = [this] { toggleStopped(); };
+    stopButton.setTooltip ("Stop everything, and start again from the same place (space bar)");
+    addChildComponent (stopButton);
     recordButton.getProperties().set ("accent", true);
     recordButton.onClick = [this]
     {
@@ -1132,7 +1135,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     morphButton.setClickingTogglesState (false);
     morphButton.onClick = [this] { showMorph (! morph->isVisible()); };
     addAndMakeVisible (morphButton);
-    undoButton.setTooltip ("Take back the last knob, menu or switch you changed, or the last preset you loaded");
+    undoButton.setTooltip ("Take back the last knob, menu or switch you changed, or the last preset you loaded (Ctrl+Z)");
     undoButton.onClick = [this] { if (proc.undo()) refreshPatch(); };
     addAndMakeVisible (undoButton);
 
@@ -1140,7 +1143,7 @@ MainView::MainView (DriftwerkProcessor& p) : proc (p)
     fullCam->onClose = [this] { openFullCamera (false); };
     addChildComponent (*fullCam);
 
-    for (auto* b : { &undoButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton })
+    for (auto* b : { &undoButton, &stopButton, &recordButton, &screenButton, &fullButton, &morphButton, &presetSaveButton, &prevButton, &nextButton, &newSceneButton, &moreButton })
         b->getProperties().set ("toolbar", true);
     for (auto& b : pageButtons) b.getProperties().set ("toolbar", true);
     tips = std::make_unique<juce::TooltipWindow> (this, 700);
@@ -1521,11 +1524,23 @@ void MainView::mouseDoubleClick (const juce::MouseEvent& e)
 
 bool MainView::handleKey (const juce::KeyPress& k)
 {
+    if (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone)   // in a host these are the host's
+    {
+        if (k == juce::KeyPress::spaceKey)
+        {
+            if (! spaceHeld) toggleStopped();   // once a press, however long it's held
+            spaceHeld = true;
+            return true;
+        }
+        if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { undoButton.triggerClick(); return true; }
+    }
     const int n = (int) k.getTextCharacter() - '1';
     if (n < 0 || n >= NumPages || k.getModifiers().isAnyModifierKeyDown()) return false;
     setPage (n);
     return true;
 }
+
+void MainView::toggleStopped() { proc.stopped.store (! proc.stopped.load()); }
 
 void MainView::openLayer (int k)
 {
@@ -1584,7 +1599,7 @@ void MainView::layoutToolbar()
     // Never smaller than life, and bigger on a big screen.
     barScale = juce::jlimit (1.0f, 1.8f, juce::jmin ((float) getWidth() / 1280.0f, (float) getHeight() / 760.0f));
     const auto zoom = juce::AffineTransform::scale (barScale);
-    for (auto* b : { &prevButton, &nextButton, &presetSaveButton, &newSceneButton, &undoButton, &screenButton, &moreButton, &morphButton, &fullButton, &recordButton })
+    for (auto* b : { &prevButton, &nextButton, &presetSaveButton, &newSceneButton, &undoButton, &screenButton, &moreButton, &morphButton, &fullButton, &recordButton, &stopButton })
         b->setTransform (zoom);
     for (auto& b : pageButtons) b.setTransform (zoom);
     presetBox.setTransform (zoom);
@@ -1592,8 +1607,9 @@ void MainView::layoutToolbar()
     const int w = (int) ((float) getWidth() / barScale), h = 36, y = (barH - h) / 2, gap = 6;
     // What doesn't fit in a narrow window goes, least used first; it's all in MORE too.
     // One FULL SCREEN is enough: the app's window has it in the title bar, which full screen covers.
+    const bool showStop = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
     const bool showScreen = showsFull || ! buttonInTitleBar;
-    int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 8 * gap + 24 + (showScreen ? 150 + gap : 0);
+    int need = 14 + 36 + 170 + 36 + 60 + 104 + 66 + 72 + 72 + 8 * gap + 24 + (showScreen ? 150 + gap : 0) + (showStop ? 72 + gap : 0);
     auto fits = [&] (int extra) { const bool ok = need + extra + gap <= w; if (ok) need += extra + gap; return ok; };
     const bool showTitle = fits (124), showCamera = fits (84), showMorphButton = fits (78);
 
@@ -1615,6 +1631,8 @@ void MainView::layoutToolbar()
     if (showMorphButton) right (morphButton, 78);
     if (showCamera) right (fullButton, 84);
     right (recordButton, 72);
+    if (showStop) right (stopButton, 72);
+    stopButton.setVisible (showStop);
     morphButton.setVisible (showMorphButton);
     fullButton.setVisible (showCamera);
     morphBar = { morphButton.getX() + 6, y + h + 2, morphButton.getWidth() - 12, 5 };
@@ -2071,6 +2089,13 @@ void MainView::timerCallback()
         if (want == 0 && presetBox.getText() != proc.userPresetName) presetBox.setText (proc.userPresetName, juce::dontSendNotification);
         else if (want != 0 && presetBox.getSelectedId() != want) presetBox.setSelectedId (want, juce::dontSendNotification);
     }
+
+    if (const bool st = proc.stopped.load(); st != stopButton.getToggleState())
+    {
+        stopButton.setToggleState (st, juce::dontSendNotification);
+        stopButton.setButtonText (st ? "START" : "STOP");
+    }
+    if (spaceHeld && ! juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey)) spaceHeld = false;
 
     for (auto& sl : sliders) syncModRing (*sl, proc);
     if (morph->isVisible()) morph->refresh();
@@ -2578,12 +2603,7 @@ PerformPanel::PerformPanel (DriftwerkProcessor& p, MainView& v) : proc (p), view
     }
     // ---- CHORDS tab: the sound along the top, the HITS pattern (style STEPS) below
     {
-        chordsOnButton.setBounds (16, 46, 100, 24);
-        chordsOnButton.setClickingTogglesState (true);
-        chordsOnButton.getProperties().set ("accent", true);
-        addAndMakeVisible (chordsOnButton);
-        bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "chd.on", chordsOnButton));
-        tabbed.push_back ({ &chordsOnButton, Chords });
+        onOff (chordsOnButton, "chd.on", Chords, { 16, 46, 100, 24 });
         combo ("chd.mode", "STYLE", Chords, 16, 92, 100);
         const std::pair<const char*, const char*> k[] { { "chd.level", "LEVEL" }, { "chd.voices", "VOICES" }, { "chd.oct", "OCTAVE" },
             { "chd.wave", "COLOUR" }, { "chd.tone", "TONE" }, { "chd.attack", "ATTACK" }, { "chd.release", "RELEASE" }, { "chd.width", "WIDTH" } };
@@ -2799,8 +2819,12 @@ void PerformPanel::onOff (juce::TextButton& b, const char* param, int tabId, juc
 {
     b.setBounds (r);
     b.setClickingTogglesState (true);
-    b.getProperties().set ("accent", true);
     addAndMakeVisible (b);
+    // It says which way it is now: "CHORDS: OFF", and lit when on.
+    const auto name = b.getButtonText();
+    b.onStateChange = [&b, name] { b.setButtonText (name + (b.getToggleState() ? ": ON" : ": OFF")); };
+    b.onStateChange();
+    b.setTooltip ("Switch " + name.toLowerCase() + " on or off");
     bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, param, b));
     tabbed.push_back ({ &b, tabId });
 }
@@ -3642,7 +3666,7 @@ void PerformPanel::paintOrganism (juce::Graphics& g)
     const int style = (int) std::lround (pv ("slime.style"));
     const juce::String what = ! plays ? " a drum." : (style == 1 ? " a chord." : (style == 2 ? " an arpeggio on the clock." : (style == 3 ? " a note, a chord or an arpeggio." : " its note.")));
     g.drawFittedText (listening ? juce::String (ears) + " ears listening. When a vein reaches one, it plays" + what
-                                : juce::String ("SLIME PLAYS: veins reaching an ear play its note"),
+                                : juce::String ("SLIME ON: veins reaching an ear play its note"),
                       strip.getX() + 10, strip.getBottom() - 30, strip.getWidth() - 20, 26, juce::Justification::centredLeft, 2);
 }
 

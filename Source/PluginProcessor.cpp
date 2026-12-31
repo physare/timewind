@@ -3072,6 +3072,16 @@ void DriftwerkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 {
     juce::ScopedNoDenormals noDenormals;
 
+    const bool stopNow = stopped.load (std::memory_order_relaxed);
+    if (stopNow && stopGain <= 0.0f)
+    {
+        buffer.clear();
+        midi.clear();
+        outputLevel.store (0.0f, std::memory_order_relaxed);
+        for (auto& m : layerMeter) m.store (0.0f, std::memory_order_relaxed);
+        return;
+    }
+
     // Tempo / transport
     double bpm = 0.0;
     hostSynced = false;
@@ -3190,6 +3200,16 @@ void DriftwerkProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     }
     scopeWrite.store (sw, std::memory_order_relaxed);
+    if (stopNow || stopGain < 1.0f)
+    {
+        const float step = (stopNow ? -1.0f : 1.0f) / (0.08f * (float) sr);
+        for (int s = 0; s < n; ++s)
+        {
+            stopGain = juce::jlimit (0.0f, 1.0f, stopGain + step);
+            L[s] *= stopGain;
+            if (R) R[s] *= stopGain;
+        }
+    }
     for (int k = 0; k < numLayers; ++k) { layerMeter[(size_t) k].store (layerPeak[k], std::memory_order_relaxed); layerPeak[k] = 0.0f; }
     grainPlayPos.store (grains.lastPlayPos, std::memory_order_relaxed);
     {
@@ -3314,6 +3334,7 @@ bool DriftwerkProcessor::loadUserPreset (const juce::File& f)
 {
     auto xml = juce::XmlDocument::parse (f);
     if (xml == nullptr) return false;
+    stopped.store (false);
     juce::MemoryBlock mb;
     copyXmlToBinary (*xml, mb);
     loadingUserPreset = true;
@@ -3327,6 +3348,7 @@ bool DriftwerkProcessor::loadUserPreset (const juce::File& f)
 void DriftwerkProcessor::loadPreset (int index)
 {
     if (index < 0 || index >= getNumPresets()) return;
+    stopped.store (false);   // you picked a sound: let it be heard
     ++stateLoads;   // the morph carries on from the new preset (your A and B stay stored)
     {
         // One UNDO step for the whole preset: the knobs (recorded as they change), cables and modulation.

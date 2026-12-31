@@ -296,13 +296,13 @@ private:
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> cAtt;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> bAtt;
     juce::TextButton tabButtons[NumTabs];
-    juce::TextButton chordsOnButton { "CHORDS ON" }, hitsNewButton { "NEW" };
+    juce::TextButton chordsOnButton { "CHORDS" }, hitsNewButton { "NEW" };
     juce::TextButton pulsePatternButton { "PATTERN" }, pulseSoundButton { "SOUND" }, pulseBreakButton { "BREAK" };
     int pulsePage = 0;                                  // PULSE: 0 the pattern, 1 the sound of each drum, 2 the break
     static constexpr int PulsePatternPage = 100, PulseSoundPage = 101, PulseBreakPage = 102;   // pseudo tabs for the PULSE pages
     // PULSE SOUND: your own sound for each drum. BREAK: a sliced drum loop.
     juce::TextButton laneLoadButtons[dw::Pulse::Lanes];
-    juce::TextButton breakOnButton { "BREAK ON" }, breakLoadButton { "LOAD BREAK" }, breakFitButton { "FOLLOW TEMPO" },
+    juce::TextButton breakOnButton { "BREAK" }, breakLoadButton { "LOAD BREAK" }, breakFitButton { "FOLLOW TEMPO" },
                      breakDrumsButton { "DRUMS TOO" };
     std::unique_ptr<juce::FileChooser> sampleChooser;
     juce::Rectangle<int> breakBox() const { return { 132, 122, 556, 54 }; }
@@ -311,9 +311,9 @@ private:
     void chooseLaneSample (int lane);
     void chooseBreak();
     bool shows (int ct) const { return ct == tab || (tab == Pulse && ct == PulsePatternPage + pulsePage); }
-    juce::TextButton loopsOnButton { "LOOPS ON" }, shuffleButton { "SHUFFLE" }, pulseOnButton { "PULSE ON" }, pulseNewButton { "NEW" },
-                     texOnButton { "TEXTURE ON" }, memOnButton { "MEMORY ON" }, forgetButton { "FORGET" }, slimeOnButton { "SLIME PLAYS" },
-                     wordsOnButton { "WORDS ON" }, wordsLoadButton { "LOAD WORDS" }, wordsBeatButton { "ON THE BEAT" };
+    juce::TextButton loopsOnButton { "LOOPS" }, shuffleButton { "SHUFFLE" }, pulseOnButton { "PULSE" }, pulseNewButton { "NEW" },
+                     texOnButton { "TEXTURE" }, memOnButton { "MEMORY" }, forgetButton { "FORGET" }, slimeOnButton { "SLIME" },
+                     wordsOnButton { "WORDS" }, wordsLoadButton { "LOAD WORDS" }, wordsBeatButton { "ON THE BEAT" };
     std::unique_ptr<juce::FileChooser> wordsChooser;
     juce::Rectangle<int> wordsBox() const { return { 140, 42, 548, 106 }; }
     void paintWords (juce::Graphics&);
@@ -514,6 +514,9 @@ private:
     juce::Rectangle<int> morphBar;                         // under MORPH: where the A-B fader is now
     float shownMorphPos = -1.0f;
     friend class PerformPanel;
+    juce::TextButton stopButton { "STOP" };                 // the app only: a host has its own
+    bool spaceHeld = false;
+    void toggleStopped();
     juce::TextButton recordButton { "REC" }, screenButton { "FULL SCREEN" };
     juce::TextButton fullButton { "CAMERA" };
     void openFullCamera (bool open);

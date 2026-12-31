@@ -205,6 +205,12 @@ int main (int argc, char** argv)
                 std::printf ("  %5.1fs  pos %.3f  %s\n", pos / sr, proc.apvts.getRawParameterValue ("morph.pos")->load(), line.toRawUTF8());
             }
         }
+        if (auto* env = std::getenv ("DW_STOP"))   // STOP at a, START at b: "4:6" seconds
+        {
+            const double t = pos / sr;
+            proc.stopped.store (t >= juce::String (env).upToFirstOccurrenceOf (":", false, false).getDoubleValue()
+                                && t < juce::String (env).fromFirstOccurrenceOf (":", false, false).getDoubleValue());
+        }
         buf.clear();
         proc.processBlock (buf, midi);
         if (trace)

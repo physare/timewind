@@ -273,6 +273,9 @@ public:
     // Record everything Timewind plays to a WAV file (Music/Timewind).
     bool startRecording();
     void stopRecording();
+    // STOP: fades out, then everything holds still where it is until START (a recording waits too).
+    std::atomic<bool> stopped { false };
+    float stopGain = 1.0f;                      // audio thread
     bool isRecording() const { return activeWriter.load() != nullptr; }
     double recordingSeconds() const { return recordedSamples.load() / juce::jmax (1.0, sr); }
     juce::File lastRecording;
